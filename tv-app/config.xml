@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
-        id="http://familyhub.local/tv" version="1.1.0" viewmodes="maximized">
+        id="http://familyhub.local/tv" version="1.1.1" viewmodes="maximized">
   <tizen:application id="FamHubTV01.FamilyHub" package="FamHubTV01" required_version="3.0"/>
   <name>Family Hub</name>
   <description>Family calendar, chores, shopping list and weather on the TV.</description>
@@ -9,6 +9,10 @@
   <feature name="http://tizen.org/feature/screen.size.normal.1080.1920"/>
   <access origin="*" subdomains="true"/>
   <tizen:allow-navigation>*</tizen:allow-navigation>
+  <!-- Without this the TV uses a strict default that blocks the hub page's own styles and scripts
+       (the screen showed bare, unstyled buttons). Scripts still only come from this app and Samsung's
+       TV library; data comes from Google; pictures and fonts may come from anywhere secure. -->
+  <tizen:content-security-policy>default-src 'self'; script-src 'self' 'unsafe-inline' file: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src * data: blob:; connect-src https://script.google.com https://script.googleusercontent.com https://*.googleusercontent.com</tizen:content-security-policy>
   <tizen:privilege name="http://tizen.org/privilege/internet"/>
   <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
   <tizen:privilege name="http://developer.samsung.com/privilege/network.public"/>

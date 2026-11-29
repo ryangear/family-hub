@@ -25,7 +25,7 @@
 
 const PALETTE_KEYS = ['green', 'blue', 'orange', 'purple', 'rose', 'teal', 'gold', 'slate'];
 const MAX_KIDS = 4;
-const MAX_EXTRA_CALENDARS = 4;
+const MAX_EXTRA_CALENDARS = 8;
 const SCHOOL_RE = /\bschool\b|no school|early release|half day|teacher|parent conference/i;
 
 function defaultSettings_() {
@@ -232,11 +232,13 @@ function getSetupData(key) {
   const existing = getSettings_();
   let me = '';
   try { me = Session.getEffectiveUser().getEmail(); } catch (err) { me = ''; }
+  const apple = appleStatus_();
   return {
     configured: !!existing,
     settings: existing || defaultSettings_(),
     taskLists: lists,
-    calendars: calendars,
+    calendars: calendars.concat(apple.calendars),
+    apple: { connected: apple.connected, user: apple.user, error: apple.error, relay: typeof RELAY_URL !== 'undefined' && !!RELAY_URL },
     primaryName: primary.getName(),
     palette: PALETTE_KEYS,
     myEmail: me,
@@ -458,6 +460,10 @@ function getEvents_(s) {
 
   const out = eventsFrom_(CalendarApp.getDefaultCalendar(), start, end, null, s);
   s.calendars.forEach(c => {
+    if (String(c.id).indexOf(APPLE_PREFIX) === 0) {        // an Apple (iCloud) calendar
+      appleEvents_(String(c.id).slice(APPLE_PREFIX.length), start, end).forEach(ev => out.push(extraEvent_(ev, c)));
+      return;
+    }
     let cal = null;
     try { cal = CalendarApp.getCalendarById(c.id); } catch (err) { cal = null; }
     if (cal) out.push.apply(out, eventsFrom_(cal, start, end, c, s));
@@ -466,6 +472,17 @@ function getEvents_(s) {
 }
 
 /** Events from one calendar. Extra calendars color every event with that calendar's tag. */
+/** Applies an extra calendar's label, color and title clean-up to one event. */
+function extraEvent_(ev, extra) {
+  let title = ev.title, where = ev.where;
+  if (extra.strip) {
+    const cut = title.toLowerCase().indexOf(extra.strip.toLowerCase());
+    if (cut >= 0) title = (title.slice(0, cut) + title.slice(cut + extra.strip.length)).replace(/^[\s\-–—:·]+|[\s\-–—:·]+$/g, '') || title;
+  }
+  if (extra.hideLocation) where = '';
+  return { title: title, allDay: ev.allDay, start: ev.start, end: ev.end, where: where, who: extra.tag };
+}
+
 function eventsFrom_(cal, start, end, extra, s) {
   return cal.getEvents(start, end)
     .filter(ev => {
@@ -827,6 +844,311 @@ function scanCardAlerts() {
       seen[id] = true;
     });
   });
+}
+
+/* ============================================================
+ * APPLE (iCLOUD) CALENDARS — read privately over CalDAV with an
+ * Apple app-specific password. The password stays in this project's
+ * private settings and is never sent to any screen.
+ * ============================================================ */
+
+const ICLOUD_ROOT = 'https://caldav.icloud.com/';
+const APPLE_PREFIX = 'apple:';
+
+function appleCreds_() {
+  const p = PropertiesService.getScriptProperties();
+  const user = p.getProperty('APPLE_USER'), pass = p.getProperty('APPLE_PW');
+  return user && pass ? { user: user, pass: pass } : null;
+}
+
+/* Apps Script can't send PROPFIND/REPORT, so these go through the small Cloudflare relay
+   (apple-relay/ in the repo). Its address and key live in Secrets.gs, which is never committed. */
+function davMethod_(url, method, depth, body, creds) {
+  if (typeof RELAY_URL === 'undefined' || !RELAY_URL) throw new Error('The Apple calendar relay is not set up yet.');
+  const res = UrlFetchApp.fetch(RELAY_URL, {
+    method: 'post',
+    contentType: 'application/json',
+    headers: { 'x-relay-key': RELAY_KEY },
+    payload: JSON.stringify({ url: url, method: method, depth: depth, body: body || '', user: creds.user, pass: creds.pass }),
+    muteHttpExceptions: true
+  });
+  if (res.getResponseCode() !== 200) throw new Error('The Apple calendar relay answered ' + res.getResponseCode() + '.');
+  return JSON.parse(res.getContentText());
+}
+
+function xmlUnesc_(s) {
+  return String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (m, n) => String.fromCharCode(+n)).replace(/&#x([0-9a-f]+);/gi, (m, n) => String.fromCharCode(parseInt(n, 16))).replace(/&amp;/g, '&');
+}
+/** Inner text of every <tag> (any namespace prefix) in an XML string. */
+function xmlAll_(xml, tag) {
+  const re = new RegExp('<(?:[\\w-]+:)?' + tag + '\\b[^>]*?(?:/>|>([\\s\\S]*?)</(?:[\\w-]+:)?' + tag + '>)', 'g');
+  const out = []; let m;
+  while ((m = re.exec(xml))) out.push(m[1] == null ? '' : m[1]);
+  return out;
+}
+function xmlOne_(xml, tag) { const a = xmlAll_(xml, tag); return a.length ? a[0] : null; }
+function absUrl_(href, base) {
+  href = xmlUnesc_(href.trim());
+  if (/^https?:/i.test(href)) return href;
+  const m = /^(https?:\/\/[^\/]+)/i.exec(base);
+  return m[1] + href;
+}
+
+/** Finds the calendars in an iCloud account. Throws a plain-language error if it can't. */
+function appleDiscover_(creds) {
+  const DAV = 'xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"';
+  let r = davMethod_(ICLOUD_ROOT, 'PROPFIND', 0, '<d:propfind ' + DAV + '><d:prop><d:current-user-principal/></d:prop></d:propfind>', creds);
+  if (r.code === 401 || r.code === 403) throw new Error('Apple didn\'t accept that Apple ID and app-specific password.');
+  if (r.code >= 400) throw new Error('Couldn\'t reach iCloud (error ' + r.code + ').');
+  const principalHref = xmlOne_(xmlOne_(r.text, 'current-user-principal') || '', 'href');
+  if (!principalHref) throw new Error('iCloud answered in an unexpected way (no account found).');
+  const principal = absUrl_(principalHref, ICLOUD_ROOT);
+
+  r = davMethod_(principal, 'PROPFIND', 0, '<d:propfind ' + DAV + '><d:prop><c:calendar-home-set/></d:prop></d:propfind>', creds);
+  const homeHref = xmlOne_(xmlOne_(r.text, 'calendar-home-set') || '', 'href');
+  if (!homeHref) throw new Error('iCloud answered in an unexpected way (no calendars folder).');
+  const home = absUrl_(homeHref, principal);
+
+  r = davMethod_(home, 'PROPFIND', 1, '<d:propfind ' + DAV + ' xmlns:a="http://apple.com/ns/ical/"><d:prop><d:displayname/><d:resourcetype/>' +
+    '<c:supported-calendar-component-set/><a:calendar-color/></d:prop></d:propfind>', creds);
+  const cals = [];
+  xmlAll_(r.text, 'response').forEach(resp => {
+    const type = xmlOne_(resp, 'resourcetype') || '';
+    if (!/<(?:[\w-]+:)?calendar\b/.test(type)) return;
+    const comps = xmlOne_(resp, 'supported-calendar-component-set');
+    if (comps != null && comps.indexOf('VEVENT') < 0) return;     // reminders lists, not calendars
+    const href = xmlOne_(resp, 'href');
+    const name = xmlUnesc_(xmlOne_(resp, 'displayname') || '').trim();
+    if (href) cals.push({ url: absUrl_(href, home), name: name || 'Apple calendar' });
+  });
+  return cals;
+}
+
+/* ---------- reading events ---------- */
+
+function icsUnesc_(s) { return String(s).replace(/\\n/gi, ' ').replace(/\\([,;\\])/g, '$1').trim(); }
+
+/** Splits an iCalendar text into VEVENTs: [{ PROP: [{ params, value }] }] */
+function icsEvents_(ics) {
+  const lines = String(ics).replace(/\r?\n[ \t]/g, '').split(/\r?\n/);
+  const events = []; let cur = null, depth = 0;
+  lines.forEach(line => {
+    if (/^BEGIN:VEVENT$/i.test(line)) { cur = {}; depth = 0; return; }
+    if (!cur) return;
+    if (/^BEGIN:/i.test(line)) { depth++; return; }          // VALARM etc.
+    if (/^END:VEVENT$/i.test(line)) { events.push(cur); cur = null; return; }
+    if (/^END:/i.test(line)) { depth--; return; }
+    if (depth > 0) return;
+    const m = /^([A-Za-z0-9-]+)((?:;[^:]*)?):(.*)$/.exec(line);
+    if (!m) return;
+    const params = {};
+    (m[2] || '').split(';').slice(1).forEach(p => { const i = p.indexOf('='); if (i > 0) params[p.slice(0, i).toUpperCase()] = p.slice(i + 1).replace(/^"|"$/g, ''); });
+    const k = m[1].toUpperCase();
+    (cur[k] = cur[k] || []).push({ params: params, value: m[3] });
+  });
+  return events;
+}
+
+/** Wall-clock time in a time zone -> milliseconds. */
+function wallMs_(y, mo, d, h, mi, s, tz) {
+  const pad = n => (n < 10 ? '0' : '') + n;
+  const str = y + '-' + pad(mo) + '-' + pad(d) + ' ' + pad(h) + ':' + pad(mi) + ':' + pad(s);
+  try { return Utilities.parseDate(str, tz, 'yyyy-MM-dd HH:mm:ss').getTime(); }
+  catch (err) { return Utilities.parseDate(str, tz_(), 'yyyy-MM-dd HH:mm:ss').getTime(); }
+}
+
+/** An ICS date value -> { allDay, y, mo, d, h, mi, s, tz } (wall time in tz, or UTC when tz is 'UTC'). */
+function icsTime_(p) {
+  const v = p.value.trim();
+  const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z?))?$/.exec(v);
+  if (!m) return null;
+  const allDay = !m[4] || p.params.VALUE === 'DATE';
+  return { allDay: allDay, y: +m[1], mo: +m[2], d: +m[3], h: +(m[4] || 0), mi: +(m[5] || 0), s: +(m[6] || 0),
+           tz: allDay ? tz_() : (m[7] ? 'UTC' : (p.params.TZID || tz_())) };
+}
+function timeMs_(t) {
+  return t.tz === 'UTC' ? Date.UTC(t.y, t.mo - 1, t.d, t.h, t.mi, t.s) : wallMs_(t.y, t.mo, t.d, t.h, t.mi, t.s, t.tz);
+}
+function durationMs_(v) {
+  const m = /^([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(String(v).trim());
+  if (!m) return 0;
+  const ms = (((+(m[2] || 0) * 7 + +(m[3] || 0)) * 24 + +(m[4] || 0)) * 60 + +(m[5] || 0)) * 60000 + +(m[6] || 0) * 1000;
+  return m[1] === '-' ? -ms : ms;
+}
+
+const WEEKDAYS_ = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+
+/** Wall dates (as UTC-midnight day numbers) on which a recurring event happens, from its first day up to lastDay. */
+function rruleDays_(rule, first, lastDay) {
+  const r = {};
+  rule.split(';').forEach(p => { const i = p.indexOf('='); if (i > 0) r[p.slice(0, i).toUpperCase()] = p.slice(i + 1).toUpperCase(); });
+  const freq = r.FREQ, interval = Math.max(1, +(r.INTERVAL || 1)), count = r.COUNT ? +r.COUNT : 0;
+  let until = Infinity;
+  if (r.UNTIL) { const u = /^(\d{4})(\d{2})(\d{2})/.exec(r.UNTIL); if (u) until = Date.UTC(+u[1], +u[2] - 1, +u[3]); }
+  const byday = r.BYDAY ? r.BYDAY.split(',').map(x => { const m = /^([+-]?\d+)?([A-Z]{2})$/.exec(x); return m ? { n: m[1] ? +m[1] : 0, wd: WEEKDAYS_.indexOf(m[2]) } : null; }).filter(Boolean) : null;
+  const bymonthday = r.BYMONTHDAY ? r.BYMONTHDAY.split(',').map(Number) : null;
+  const bymonth = r.BYMONTH ? r.BYMONTH.split(',').map(Number) : null;
+  const DAY = 864e5;
+  const f = new Date(first);
+  const fy = f.getUTCFullYear(), fm = f.getUTCMonth(), fd = f.getUTCDate(), fwd = f.getUTCDay();
+  const wkst = WEEKDAYS_.indexOf(r.WKST || 'MO');
+  const weekStart = t => t - ((new Date(t).getUTCDay() - wkst + 7) % 7) * DAY;
+  const firstWeek = weekStart(first);
+  const nthOk = (date, b) => {
+    if (date.getUTCDay() !== b.wd) return false;
+    if (!b.n) return true;
+    const dim = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
+    const idx = Math.floor((date.getUTCDate() - 1) / 7) + 1, fromEnd = Math.floor((dim - date.getUTCDate()) / 7) + 1;
+    return b.n > 0 ? idx === b.n : fromEnd === -b.n;
+  };
+  const mdOk = (date, list) => {
+    const dim = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
+    return list.some(n => n > 0 ? date.getUTCDate() === n : date.getUTCDate() === dim + n + 1);
+  };
+  const out = []; let n = 0;
+  const stop = Math.min(lastDay, until, first + 30 * 366 * DAY);
+  for (let t = first; t <= stop; t += DAY) {
+    const date = new Date(t), y = date.getUTCFullYear(), mo = date.getUTCMonth();
+    let ok = false;
+    if (freq === 'DAILY') ok = Math.round((t - first) / DAY) % interval === 0 && (!byday || byday.some(b => b.wd === date.getUTCDay())) && (!bymonth || bymonth.indexOf(mo + 1) >= 0);
+    else if (freq === 'WEEKLY') ok = Math.round((weekStart(t) - firstWeek) / (7 * DAY)) % interval === 0 &&
+      (byday ? byday.some(b => b.wd === date.getUTCDay()) : date.getUTCDay() === fwd);
+    else if (freq === 'MONTHLY') {
+      const months = (y - fy) * 12 + mo - fm;
+      ok = months % interval === 0 && (byday ? byday.some(b => nthOk(date, b)) : bymonthday ? mdOk(date, bymonthday) : date.getUTCDate() === fd);
+    } else if (freq === 'YEARLY') {
+      const inMonth = bymonth ? bymonth.indexOf(mo + 1) >= 0 : mo === fm;
+      ok = (y - fy) % interval === 0 && inMonth &&
+        (byday ? byday.some(b => nthOk(date, b)) : bymonthday ? mdOk(date, bymonthday) : date.getUTCDate() === fd);
+    }
+    if (t === first) ok = true;                               // the first date always counts
+    if (!ok) continue;
+    n++;
+    if (count && n > count) break;
+    out.push(t);
+  }
+  return out;
+}
+
+/** Events between start and end (Dates) from iCalendar text, in the hub's raw shape. */
+function icsToEvents_(ics, start, end) {
+  const s0 = start.getTime(), e0 = end.getTime(), DAY = 864e5;
+  const vevents = icsEvents_(ics);
+  const one = (ev, k) => ev[k] && ev[k][0];
+  const overrides = {};      // uid -> { originalStartMs: event }
+  const masters = [];
+  vevents.forEach(ev => {
+    if (one(ev, 'RECURRENCE-ID')) {
+      const rid = icsTime_(one(ev, 'RECURRENCE-ID')); const uid = (one(ev, 'UID') || {}).value || '';
+      if (rid) (overrides[uid] = overrides[uid] || {})[timeMs_(rid)] = ev;
+    } else masters.push(ev);
+  });
+  const out = [];
+  const emit = (ev, startMs, endMs, allDay) => {
+    if (/^CANCELLED$/i.test(((one(ev, 'STATUS') || {}).value || '').trim())) return;
+    if (startMs < e0 && endMs > s0) {
+      out.push({ title: icsUnesc_((one(ev, 'SUMMARY') || {}).value || '') || '(No title)', where: icsUnesc_((one(ev, 'LOCATION') || {}).value || ''),
+                 allDay: allDay, start: startMs, end: endMs });
+    }
+  };
+  const lengthOf = (ev, st) => {
+    const de = one(ev, 'DTEND'), du = one(ev, 'DURATION');
+    if (de) { const t = icsTime_(de); if (t) return timeMs_(t) - timeMs_(st); }
+    if (du) return durationMs_(du.value);
+    return st.allDay ? DAY : 0;
+  };
+  const plain = ev => {
+    const st = icsTime_(one(ev, 'DTSTART')); if (!st) return;
+    const a = timeMs_(st);
+    emit(ev, a, a + Math.max(lengthOf(ev, st), 0), st.allDay);
+  };
+  masters.forEach(ev => {
+    const st = icsTime_(one(ev, 'DTSTART') || { value: '', params: {} });
+    if (!st) return;
+    const uid = (one(ev, 'UID') || {}).value || '';
+    const rr = one(ev, 'RRULE');
+    if (!rr) { plain(ev); return; }
+    const len = Math.max(lengthOf(ev, st), 0);
+    const ex = {};
+    (ev.EXDATE || []).forEach(p => p.value.split(',').forEach(v => { const t = icsTime_({ value: v, params: p.params }); if (t) ex[timeMs_(t)] = true; }));
+    const firstDay = Date.UTC(st.y, st.mo - 1, st.d);
+    const lastDay = Math.floor(e0 / DAY) * DAY + 2 * DAY;
+    rruleDays_(rr.value, firstDay, lastDay).forEach(day => {
+      const d = new Date(day);
+      const occ = Object.assign({}, st, { y: d.getUTCFullYear(), mo: d.getUTCMonth() + 1, d: d.getUTCDate() });
+      const a = timeMs_(occ);
+      if (ex[a]) return;
+      const o = overrides[uid] && overrides[uid][a];
+      if (o) return;                                          // drawn from its own changed copy below
+      emit(ev, a, a + len, st.allDay);
+    });
+  });
+  Object.keys(overrides).forEach(uid => Object.keys(overrides[uid]).forEach(k => plain(overrides[uid][k])));
+  return out;
+}
+
+/** Events from one Apple calendar for the hub's week. Cached for 10 minutes; never breaks the hub. */
+function appleEvents_(url, start, end) {
+  const cache = CacheService.getScriptCache();
+  const ck = 'ap_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, url + start.getTime()));
+  const hit = cache.get(ck);
+  if (hit) return JSON.parse(hit);
+  const creds = appleCreds_();
+  if (!creds) return [];
+  const z = d => Utilities.formatDate(d, 'UTC', "yyyyMMdd'T'HHmmss'Z'");
+  const body = '<c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><c:calendar-data/></d:prop>' +
+    '<c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:time-range start="' + z(start) + '" end="' + z(end) + '"/>' +
+    '</c:comp-filter></c:comp-filter></c:filter></c:calendar-query>';
+  try {
+    const r = davMethod_(url, 'REPORT', 1, body, creds);
+    const props = PropertiesService.getScriptProperties();
+    if (r.code >= 400) { props.setProperty('APPLE_ERR', 'iCloud said ' + r.code + ' on ' + Utilities.formatDate(new Date(), tz_(), 'MMM d h:mm a')); return []; }
+    props.deleteProperty('APPLE_ERR');
+    let out = [];
+    xmlAll_(r.text, 'calendar-data').forEach(ics => { out = out.concat(icsToEvents_(xmlUnesc_(ics), start, end)); });
+    const json = JSON.stringify(out);
+    if (json.length < 90000) cache.put(ck, json, 600);
+    return out;
+  } catch (err) { return []; }
+}
+
+/* ---------- called from the setup screen ---------- */
+
+/** Saves the Apple ID + app-specific password after checking they work. Returns the Apple calendars. */
+function appleConnect(key, user, pass) {
+  if (auth_(key) !== 'hub') throw new Error('Not allowed');
+  user = String(user || '').trim(); pass = String(pass || '').replace(/\s+/g, '');
+  if (!user || !pass) throw new Error('Type your Apple ID and the app-specific password.');
+  const cals = appleDiscover_({ user: user, pass: pass });
+  const props = PropertiesService.getScriptProperties();
+  props.setProperty('APPLE_USER', user);
+  props.setProperty('APPLE_PW', pass);
+  props.setProperty('APPLE_CALS', JSON.stringify(cals));
+  props.deleteProperty('APPLE_ERR');
+  return appleCalList_(cals);
+}
+
+/** Forgets the Apple password and takes the Apple calendars off the hub. */
+function appleDisconnect(key) {
+  if (auth_(key) !== 'hub') throw new Error('Not allowed');
+  const props = PropertiesService.getScriptProperties();
+  ['APPLE_USER', 'APPLE_PW', 'APPLE_CALS', 'APPLE_ERR'].forEach(k => props.deleteProperty(k));
+  const s = getSettings_();
+  if (s) { s.calendars = s.calendars.filter(c => String(c.id).indexOf(APPLE_PREFIX) !== 0); props.setProperty('SETTINGS', JSON.stringify(s)); }
+  return { ok: true };
+}
+
+function appleCalList_(cals) { return (cals || []).map(c => ({ id: APPLE_PREFIX + c.url, name: c.name + ' (Apple)', apple: true })); }
+
+/** What the setup screen may know about Apple: never the password. */
+function appleStatus_() {
+  const p = PropertiesService.getScriptProperties();
+  const user = p.getProperty('APPLE_USER');
+  let cals = JSON.parse(p.getProperty('APPLE_CALS') || '[]');
+  const creds = appleCreds_();
+  if (creds) { try { cals = appleDiscover_(creds); p.setProperty('APPLE_CALS', JSON.stringify(cals)); } catch (err) { /* keep the last list */ } }
+  return { connected: !!creds, user: user || '', error: p.getProperty('APPLE_ERR') || '', calendars: creds ? appleCalList_(cals) : [] };
 }
 
 /* ============================================================

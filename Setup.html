@@ -92,6 +92,18 @@
       <h2>Calendars</h2>
       <p class="hint" id="calHint"></p>
       <label class="toggle"><span>Color school events (like "No school" or "Early release")</span><input type="checkbox" id="schoolTag"></label>
+      <div class="item" id="appleBox">
+        <div class="top"><span>Apple (iCloud) calendars</span><button type="button" class="btn small hidden" id="appleOff">Disconnect</button></div>
+        <p class="hint" id="appleMsg"></p>
+        <div id="appleForm">
+          <div class="row">
+            <div class="field"><label for="appleUser">Apple ID (email)</label><input type="email" id="appleUser" autocomplete="off" placeholder="you@icloud.com"></div>
+            <div class="field"><label for="applePass">App-specific password</label><input type="password" id="applePass" autocomplete="new-password" placeholder="xxxx-xxxx-xxxx-xxxx"></div>
+          </div>
+          <button type="button" class="btn" id="appleGo">Connect Apple calendars</button>
+          <p class="hint" style="margin-top:12px">Use an <b>app-specific password</b>, not your normal Apple password: at <b>account.apple.com</b> sign in, open <b>Sign-In and Security → App-Specific Passwords</b>, click <b>+</b>, name it <i>Family Hub</i>, and paste it here. You can cancel it there any time. It is kept privately in your Google account and is never shown on the hub.</p>
+        </div>
+      </div>
       <div id="cals"></div>
       <button type="button" class="btn" id="addCal">+ Show another calendar</button>
     </section>
@@ -214,7 +226,47 @@ function renderCals() {
     '<div class="field"><label>Remove this text from event titles (optional)</label><input type="text" maxlength="60" data-cal="' + i + '" data-f="strip" value="' + esc(c.strip) + '" placeholder="e.g. Booking –"></div>' +
     '<label class="toggle" style="padding:4px 0 10px"><span>Hide event locations</span><input type="checkbox" data-cal="' + i + '" data-f="hideLocation"' + (c.hideLocation ? ' checked' : '') + '></label>' +
     '<label>Color</label><div class="swatches">' + swatches(c.color, 'cc-' + i) + '</div></div>').join('');
-  $('addCal').classList.toggle('hidden', cals.length >= 4 || !D.calendars.length);
+  $('addCal').classList.toggle('hidden', cals.length >= 8 || !D.calendars.length);
+}
+
+/* ---------- Apple calendars ---------- */
+const isApple = id => String(id || '').indexOf('apple:') === 0;
+function renderApple() {
+  const a = D.apple || {};
+  $('appleForm').classList.toggle('hidden', !!a.connected || !a.relay);
+  $('appleOff').classList.toggle('hidden', !a.connected);
+  $('appleMsg').innerHTML = !a.relay ? 'Not ready yet: the Apple calendar relay still needs to be set up.'
+    : a.connected ? 'Connected as <b>' + esc(a.user) + '</b>. Your Apple calendars are in the calendar list below; each one you add shows on the hub, updated every 10 minutes.' +
+      (a.error ? '<br><span class="err">Last problem: ' + esc(a.error) + '</span>' : '')
+    : 'Show calendars from your iPhone or Mac, kept private.';
+}
+function appleConnect() {
+  const user = $('appleUser').value.trim(), pass = $('applePass').value;
+  if (!user || !pass) { $('appleMsg').innerHTML = '<span class="err">Type your Apple ID and the app-specific password.</span>'; return; }
+  $('appleGo').disabled = true; $('appleMsg').textContent = 'Checking with Apple…';
+  google.script.run
+    .withSuccessHandler(list => {
+      $('appleGo').disabled = false; $('applePass').value = '';
+      D.apple = Object.assign({}, D.apple, { connected: true, user: user, error: '' });
+      D.calendars = D.calendars.filter(c => !isApple(c.id)).concat(list);
+      const colors = ['gold', 'rose', 'teal', 'purple', 'slate', 'orange', 'blue', 'green'];
+      list.forEach(c => {
+        if (cals.length >= 8 || cals.some(x => x.id === c.id)) return;
+        cals.push({ id: c.id, label: c.name.replace(/ \(Apple\)$/, '').slice(0, 20), color: colors[cals.length % colors.length], strip: '', hideLocation: false });
+      });
+      renderApple(); renderCals();
+      $('appleMsg').innerHTML += '<br><b>Added ' + list.length + ' Apple calendar' + (list.length === 1 ? '' : 's') + ' below. Remove any you don\'t want, then click Save.</b>';
+    })
+    .withFailureHandler(err => { $('appleGo').disabled = false; $('appleMsg').innerHTML = '<span class="err">' + esc(err.message || err) + '</span>'; })
+    .appleConnect(KEY, user, pass);
+}
+function appleDisconnect() {
+  google.script.run.withSuccessHandler(() => {
+    D.apple = Object.assign({}, D.apple, { connected: false, user: '', error: '' });
+    D.calendars = D.calendars.filter(c => !isApple(c.id));
+    cals = cals.filter(c => !isApple(c.id));
+    renderApple(); renderCals();
+  }).appleDisconnect(KEY);
 }
 
 function bgUrls() { return $('bgList').value.split(/\s+/).map(u => u.trim()).filter(Boolean); }
@@ -267,7 +319,7 @@ function fill(d) {
       '</b>. In the Apps Script editor, open Project Settings (gear icon) and set the time zone to match, so the Sunday reset and morning emails run at the right hour.';
     $('tzBanner').classList.remove('hidden');
   }
-  renderParentColor(); renderKids(); renderLists(); renderCals(); syncSubs();
+  renderParentColor(); renderKids(); renderLists(); renderCals(); renderApple(); syncSubs();
   $('loading').classList.add('hidden'); $('form').classList.remove('hidden'); $('bar').classList.remove('hidden');
   if (d.configured) $('openHub').classList.remove('hidden');
 }
@@ -287,6 +339,8 @@ document.addEventListener('click', e => {
   if (ds.rmcal != null) { cals.splice(+ds.rmcal, 1); renderCals(); return; }
   if (b.id === 'addKid') { kids.push({ name: '', email: '', color: KID_DEFAULTS[kids.length] || 'slate' }); renderKids(); return; }
   if (b.id === 'addCal') { cals.push({ id: '', label: '', color: ['gold', 'rose', 'teal', 'slate'][cals.length] || 'gold', strip: '', hideLocation: false }); renderCals(); return; }
+  if (b.id === 'appleGo') { appleConnect(); return; }
+  if (b.id === 'appleOff') { appleDisconnect(); return; }
   if (b.id === 'save') save();
 });
 document.addEventListener('input', e => {

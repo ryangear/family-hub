@@ -700,7 +700,11 @@ function renderLists() {
   sl.innerHTML = shop.length ? shop.map(t => taskBtn('shop', t)).join('') : '<div class="empty">List is empty.</div>';
   sl.scrollTop = keepTop;
   const m = String(DATA.shopTitle || '').split('·');
-  $('shopWeek').textContent = m[1] ? m[1].trim() : (CFG.weeklyReset ? 'This week' : '');
+  const fromAnyList = CFG.shopSource === 'anylist';
+  $('shopWeek').innerHTML = fromAnyList
+    ? (DATA.shopError ? '<span class="warn">AnyList: ' + esc(DATA.shopError) + '</span>' : 'From AnyList · ' + esc(DATA.shopTitle || ''))
+    : esc(m[1] ? m[1].trim() : (CFG.weeklyReset ? 'This week' : ''));
+  $('btnAddShop').style.display = fromAnyList ? 'none' : '';
 
   if (DATA.missingLists && DATA.missingLists.length) {
     $('greet').innerHTML = '<span class="warn">Can\'t find the Google Tasks list for: ' + DATA.missingLists.map(esc).join(', ') + '. Open Hub setup in the gear menu.</span>';
@@ -865,6 +869,7 @@ document.addEventListener('click', e => {
   const btn = e.target.closest('.task');
   if (btn && DATA) {
     const list = btn.dataset.list, id = btn.dataset.id;
+    if (list === 'shop' && CFG.shopSource === 'anylist') { toast('Check this off in the AnyList app'); return; }
     const t = (DATA[list] || []).find(x => x.id === id);
     if (!t || t.pending) return;
     const mine = list === 'kids' ? kidsOf(t.who) : [];

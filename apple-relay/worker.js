@@ -8,6 +8,8 @@
  *   from the hub's private settings and are never stored or logged here.
  */
 // Apple's front door (caldav.icloud.com) and the numbered servers it hands out (e.g. p52-caldav.icloud.com)
+import { anylist } from './anylist.js';
+
 const ALLOWED_HOST = /^(p\d+-)?caldav\.icloud\.com$/i;
 const METHODS = ['PROPFIND', 'REPORT'];
 
@@ -27,6 +29,13 @@ export default {
 
     let job;
     try { job = await request.json(); } catch (e) { return json({ error: 'Bad request' }, 400); }
+
+    // AnyList grocery list (read-only). The AnyList login is a secret saved on this relay.
+    if (new URL(request.url).pathname === '/anylist') {
+      try { return json(await anylist(env, job && job.list)); }
+      catch (e) { return json({ error: String(e && e.message || e) }, 502); }
+    }
+
     const { url, method, depth, body, user, pass } = job || {};
     let target;
     try { target = new URL(url); } catch (e) { return json({ error: 'Bad url' }, 400); }

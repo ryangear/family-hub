@@ -42,7 +42,7 @@ function defaultSettings_() {
     points: { enabled: true, perTask: 10, clearBonus: 25, goal: 100, rewardEmail: '' },
     dailyEmail: { enabled: true, hour: 7 },
     reminders: { enabled: true },
-    shopping: { weeklyReset: true },
+    shopping: { weeklyReset: true, source: 'google', anylistName: '' },   // source: 'google' (Tasks) or 'anylist'
     weather: { enabled: true, zip: '02176' },          // US ZIP code for the weather in the header
     look: {                                            // background pictures behind glass cards
       backgrounds: ['https://cdn.shopify.com/s/files/1/0653/6842/4648/files/F024.jpg?v=1743418482'],
@@ -152,7 +152,8 @@ function clientConfig_(s) {
     budget: !!s.budget.enabled,
     weather: !!s.weather.enabled,
     look: { backgrounds: (s.look.backgrounds || []).slice(0, 20), rotate: s.look.rotate, glass: s.look.glass },
-    weeklyReset: !!s.shopping.weeklyReset
+    weeklyReset: !!s.shopping.weeklyReset && s.shopping.source !== 'anylist',
+    shopSource: s.shopping.source === 'anylist' ? 'anylist' : 'google'
   };
 }
 
@@ -177,8 +178,15 @@ function getHubData(key) {
 
   out.events = getEvents_(s);
   out.parent = L.parent ? simpleTasks_(L.parent.id, startOfDay_(new Date()).getTime()) : [];
-  out.shop = L.shop ? shopTasks_(L.shop.id, weekStart) : [];
-  out.shopTitle = L.shop ? L.shop.title : '';
+  if (s.shopping.source === 'anylist') {
+    const a = anylistShop_(s.shopping.anylistName);
+    out.shop = a.items;
+    out.shopTitle = a.title;
+    if (a.error) out.shopError = a.error;
+  } else {
+    out.shop = L.shop ? shopTasks_(L.shop.id, weekStart) : [];
+    out.shopTitle = L.shop ? L.shop.title : '';
+  }
   out.budget = s.budget.enabled ? budgetSummary_(s) : null;
   out.weather = s.weather.enabled ? weather_(s.weather.zip) : null;
   return out;
@@ -289,8 +297,10 @@ function saveSettings(key, input) {
 
   // Task lists: pick an existing one, or create a new one by name
   const lists = {};
+  const fromAnyList = !!(input.shopping && input.shopping.source === 'anylist');
   ['parent', 'kids', 'shop'].forEach(k => {
     const v = (input.lists || {})[k] || {};
+    if (k === 'shop' && fromAnyList && !v.id && !v.create) { lists[k] = ''; return; }
     if (v.create) {
       const name = str(v.create, 60);
       if (!name) throw new Error('Give the new list a name.');
@@ -303,7 +313,7 @@ function saveSettings(key, input) {
   });
   s.lists = lists;
   try {
-    const shopTitle = Tasks.Tasklists.get(lists.shop).title || '';
+    const shopTitle = lists.shop ? (Tasks.Tasklists.get(lists.shop).title || '') : '';
     s.shopBaseName = shopTitle.replace(/\s*·\s*Week of .*$/i, '').trim() || 'Shopping';
   } catch (err) { s.shopBaseName = 'Shopping'; }
 
@@ -324,7 +334,9 @@ function saveSettings(key, input) {
   const de = input.dailyEmail || {};
   s.dailyEmail = { enabled: !!de.enabled, hour: num(de.hour, 7, 0, 23) };
   s.reminders = { enabled: !!(input.reminders && input.reminders.enabled) };
-  s.shopping = { weeklyReset: !(input.shopping && input.shopping.weeklyReset === false) };
+  s.shopping = { weeklyReset: !(input.shopping && input.shopping.weeklyReset === false),
+                 source: fromAnyList ? 'anylist' : 'google', anylistName: str(input.shopping && input.shopping.anylistName, 80) };
+  if (fromAnyList && !s.shopping.anylistName) throw new Error('Pick which AnyList list to show.');
   const b = input.budget || {};
   s.budget = { enabled: !!b.enabled, monthly: num(b.monthly, 1000, 1, 1000000),
                cardAlerts: !!b.cardAlerts, alertQuery: str(b.alertQuery, 300), storeWords: str(b.storeWords, 600) || prev.budget.storeWords };
@@ -359,6 +371,7 @@ function lists_(s) {
   const out = { missing: [] };
   const label = { parent: parentListTitle_(s), kids: s.titles.kids || 'Kids', shop: 'Shopping' };
   ['parent', 'kids', 'shop'].forEach(k => {
+    if (k === 'shop' && s.shopping.source === 'anylist') return;
     const id = s.lists[k];
     try {
       const l = id ? Tasks.Tasklists.get(id) : null;
@@ -1162,6 +1175,59 @@ function appleStatus_() {
   const creds = appleCreds_();
   if (creds) { try { cals = appleDiscover_(creds); p.setProperty('APPLE_CALS', JSON.stringify(cals)); } catch (err) { /* keep the last list */ } }
   return { connected: !!creds, user: user || '', error: p.getProperty('APPLE_ERR') || '', calendars: creds ? appleCalList_(cals) : [] };
+}
+
+/* ============================================================
+ * ANYLIST — the grocery list can come from the AnyList app (read-only).
+ * AnyList has no official API; the Cloudflare relay signs in with the
+ * AnyList login saved there (apple-relay/anylist.js) and reads the list.
+ * ============================================================ */
+
+function anylistCall_(listName) {
+  if (typeof RELAY_URL === 'undefined' || !RELAY_URL) throw new Error('The relay is not set up yet.');
+  const res = UrlFetchApp.fetch(RELAY_URL.replace(/\/+$/, '') + '/anylist', {
+    method: 'post', contentType: 'application/json', headers: { 'x-relay-key': RELAY_KEY },
+    payload: JSON.stringify({ list: listName || '' }), muteHttpExceptions: true
+  });
+  let body = {};
+  try { body = JSON.parse(res.getContentText()); } catch (err) { body = {}; }
+  if (res.getResponseCode() !== 200) throw new Error(body.error || ('AnyList relay answered ' + res.getResponseCode()));
+  return body;
+}
+
+/** The chosen AnyList list as hub shopping items. Cached 3 minutes; on trouble shows the last good copy. */
+function anylistShop_(listName) {
+  const cache = CacheService.getScriptCache();
+  const ck = 'al_' + listName;
+  const hit = cache.get(ck);
+  if (hit) return JSON.parse(hit);
+  const props = PropertiesService.getScriptProperties();
+  try {
+    const r = anylistCall_(listName);
+    if (!r.list) throw new Error('No AnyList list named "' + listName + '". Lists found: ' + (r.lists || []).join(', '));
+    const out = {
+      title: r.list.name,
+      items: r.list.items.map((it, i) => ({
+        id: 'al' + i,
+        text: it.name + (it.quantity ? ' (' + it.quantity + ')' : '') + (it.details ? ' · ' + it.details : ''),
+        done: !!it.checked, carried: false
+      }))
+    };
+    const json = JSON.stringify(out);
+    if (json.length < 90000) { cache.put(ck, json, 180); props.setProperty('ANYLIST_LAST', json); }
+    return out;
+  } catch (err) {
+    const last = JSON.parse(props.getProperty('ANYLIST_LAST') || 'null') || { title: listName || 'Groceries', items: [] };
+    last.error = String(err && err.message || err);
+    return last;
+  }
+}
+
+/** For the setup screen: the names of your AnyList lists (or why they can't be read). */
+function anylistLists(key) {
+  if (auth_(key) !== 'hub') throw new Error('Not allowed');
+  try { return { lists: anylistCall_('').lists || [] }; }
+  catch (err) { return { lists: [], error: String(err && err.message || err) }; }
 }
 
 /* ============================================================

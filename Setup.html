@@ -152,7 +152,13 @@
 
     <section>
       <h2>Shopping</h2>
-      <label class="toggle"><span>Start the shopping list fresh every Sunday (unchecked items carry over)</span><input type="checkbox" id="resetOn"></label>
+      <div class="field" style="max-width:420px"><label for="shopSrc">Where the grocery list comes from</label>
+        <select id="shopSrc"><option value="google">Google Tasks (the shopping list picked above)</option><option value="anylist">AnyList app</option></select></div>
+      <div class="sub hidden" id="alBox">
+        <div class="field" style="max-width:420px"><label for="alName">AnyList list to show</label><select id="alName"><option value="">Loading your AnyList lists…</option></select></div>
+        <p class="hint" id="alMsg">Shown on the hub and updated every few minutes. Add and check off items in the AnyList app as usual.</p>
+      </div>
+      <label class="toggle" id="resetRow"><span>Start the shopping list fresh every Sunday (unchecked items carry over)</span><input type="checkbox" id="resetOn"></label>
       <label class="toggle"><span>Show a monthly grocery budget</span><input type="checkbox" id="budgetOn"></label>
       <div class="sub" id="budgetBox">
         <div class="field" style="max-width:240px"><label for="monthly">Monthly budget ($)</label><input type="number" id="monthly" min="1"></div>
@@ -228,6 +234,29 @@ function renderCals() {
     '<label>Color</label><div class="swatches">' + swatches(c.color, 'cc-' + i) + '</div></div>').join('');
   $('addCal').classList.toggle('hidden', cals.length >= 8 || !D.calendars.length);
 }
+
+/* ---------- AnyList ---------- */
+let alWanted = '', alLoaded = false;
+function syncShopSrc() {
+  const on = $('shopSrc').value === 'anylist';
+  $('alBox').classList.toggle('hidden', !on);
+  $('resetRow').classList.toggle('hidden', on);          // AnyList keeps its own list; no Sunday reset
+  if (on && !alLoaded) {
+    alLoaded = true;
+    google.script.run.withSuccessHandler(r => {
+      const names = r.lists || [];
+      if (r.error || !names.length) {
+        $('alName').innerHTML = alWanted ? '<option>' + esc(alWanted) + '</option>' : '<option value="">(none found)</option>';
+        $('alMsg').innerHTML = '<span class="err">' + esc(r.error || 'No lists found in AnyList.') + '</span>';
+        alLoaded = false;
+        return;
+      }
+      const pick = names.indexOf(alWanted) >= 0 ? alWanted : (names.find(n => /grocer/i.test(n)) || names[0]);
+      $('alName').innerHTML = names.map(n => '<option' + (n === pick ? ' selected' : '') + '>' + esc(n) + '</option>').join('');
+    }).anylistLists(KEY);
+  }
+}
+document.addEventListener('change', e => { if (e.target.id === 'shopSrc') syncShopSrc(); });
 
 /* ---------- Apple calendars ---------- */
 const isApple = id => String(id || '').indexOf('apple:') === 0;
@@ -306,6 +335,9 @@ function fill(d) {
     ((h % 12) || 12) + ':00 ' + (h < 12 ? 'AM' : 'PM') + '</option>').join('');
   $('remOn').checked = s.reminders.enabled;
   $('resetOn').checked = s.shopping.weeklyReset;
+  $('shopSrc').value = s.shopping.source === 'anylist' ? 'anylist' : 'google';
+  alWanted = s.shopping.anylistName || '';
+  syncShopSrc();
   $('wxOn').checked = !s.weather || s.weather.enabled !== false; $('wxZip').value = (s.weather && s.weather.zip) || '02176';
   const look = s.look || {};
   $('bgList').value = (look.backgrounds || []).join('\n');
@@ -377,7 +409,7 @@ function collect() {
     points: { enabled: $('ptsOn').checked, perTask: n('perTask'), clearBonus: n('bonus'), goal: n('goal'), rewardEmail: $('rewardEmail').value.trim() },
     dailyEmail: { enabled: $('mailOn').checked, hour: n('mailHour') },
     reminders: { enabled: $('remOn').checked },
-    shopping: { weeklyReset: $('resetOn').checked },
+    shopping: { weeklyReset: $('resetOn').checked, source: $('shopSrc').value, anylistName: $('alName').value || '' },
     weather: { enabled: $('wxOn').checked, zip: $('wxZip').value.trim() },
     look: { backgrounds: bgUrls(), rotate: $('bgRotate').value, glass: $('bgGlass').value },
     budget: { enabled: $('budgetOn').checked, monthly: n('monthly'), cardAlerts: $('cardsOn').checked,
@@ -389,8 +421,11 @@ function check(v) {
   if (!v.kids.some(k => k.name)) return 'Add at least one kid.';
   const nm = v.kids.filter(k => k.name).map(k => k.name.toLowerCase());
   if (nm.some((x, i) => nm.indexOf(x) !== i)) return 'Each kid needs a different name.';
+  const fromAnyList = v.shopping.source === 'anylist';
+  if (fromAnyList && !v.shopping.anylistName) return 'Pick which AnyList list to show (Shopping section).';
   for (const k of ['parent', 'kids', 'shop']) {
     const l = v.lists[k] || {};
+    if (k === 'shop' && fromAnyList && !l.id && l.create == null) continue;
     if (!l.id && l.create == null) return 'Pick a Google Tasks list for each card.';
     if (l.create != null && !l.create.trim()) return 'Give the new list a name.';
   }

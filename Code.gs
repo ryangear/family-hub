@@ -1207,7 +1207,8 @@ function anylistShop_(listName) {
     if (!r.list) throw new Error('No AnyList list named "' + listName + '". Lists found: ' + (r.lists || []).join(', '));
     const out = {
       title: r.list.name,
-      items: r.list.items.map((it, i) => ({
+      // AnyList keeps every checked-off item around, so show only what is still to buy
+      items: r.list.items.filter(it => !it.checked).map((it, i) => ({
         id: 'al' + i,
         text: it.name + (it.quantity ? ' (' + it.quantity + ')' : '') + (it.details ? ' · ' + it.details : ''),
         done: !!it.checked, carried: false

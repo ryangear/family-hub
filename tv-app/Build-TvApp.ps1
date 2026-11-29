@@ -36,9 +36,12 @@ if ($url -notmatch '^https://script\.google\.com/.+/exec\?k=[0-9a-f]{20,}$') {
 $build = Join-Path $here 'build\FamilyHub'
 if (Test-Path (Join-Path $here 'build')) { Remove-Item -Recurse -Force (Join-Path $here 'build') }
 New-Item -ItemType Directory -Force $build | Out-Null
-'config.xml', 'index.html', 'main.js', 'icon.png' | ForEach-Object { Copy-Item (Join-Path $here $_) $build }
+'config.xml', 'tv-shim.js', 'icon.png' | ForEach-Object { Copy-Item (Join-Path $here $_) $build }
 $js = 'window.HUB_URL = ' + ($url | ConvertTo-Json) + ';'
 [IO.File]::WriteAllText((Join-Path $build 'hub-url.js'), $js, (New-Object Text.UTF8Encoding $false))
+# The hub's own screen, drawn by the TV itself (no Google page or bar around it)
+& node (Join-Path $here 'make-tv-page.js') $url (Join-Path $build 'index.html')
+if ($LASTEXITCODE -ne 0) { throw 'Could not build the TV page from Index.html.' }
 
 # --- Sign and package ---
 $pkgArgs = @('package', '-t', 'wgt')

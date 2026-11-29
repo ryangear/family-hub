@@ -95,6 +95,16 @@ function doGet(e) {
     '<div style="font-family:system-ui,sans-serif;padding:48px 24px;font-size:20px;line-height:1.5;color:#444;max-width:640px">' + msg + '</div>')
     .setTitle('Family Hub');
 
+  // Data only, for the Samsung TV app (it draws the hub itself, so there is no Google bar). Needs the hub key.
+  if (p.api === 'hub') {
+    let body;
+    try {
+      if (!hubKey || p.k !== hubKey) throw new Error('Not authorized');
+      body = getHubData(p.k);
+    } catch (err) { body = { error: String(err && err.message || err) }; }
+    return ContentService.createTextOutput(JSON.stringify(body)).setMimeType(ContentService.MimeType.JSON);
+  }
+
   if (!hubKey) return page('This hub isn\'t set up yet. In the Apps Script editor, run <b>setup</b>, then <b>showLinks</b>.');
 
   let mode = null;

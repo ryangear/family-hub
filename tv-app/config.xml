@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
-        id="http://familyhub.local/tv" version="1.0.0" viewmodes="maximized">
+        id="http://familyhub.local/tv" version="1.1.0" viewmodes="maximized">
   <tizen:application id="FamHubTV01.FamilyHub" package="FamHubTV01" required_version="3.0"/>
   <name>Family Hub</name>
   <description>Family calendar, chores, shopping list and weather on the TV.</description>

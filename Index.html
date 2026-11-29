@@ -50,8 +50,10 @@
   .legend { display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:flex-end; max-width:420px; row-gap:6px; }
   /* ---------- weather ---------- */
   .header .date { white-space:nowrap; }
-  .header .legend { flex:1 1 0; min-width:0; margin-left:16px; }
-  .wx { display:flex; align-items:center; gap:12px; padding-left:20px; border-left:2px solid var(--line); }
+  .week .wh { display:flex; align-items:center; justify-content:space-between; gap:20px; }
+  .week .legend { max-width:none; flex:1 1 0; min-width:0; }
+  .wx { display:flex; align-items:center; gap:14px; }
+  .wx .wxd { text-align:left; }
   .wx .wxt { font-size:48px; font-weight:700; letter-spacing:-.02em; line-height:1; }
   .wx .wxd { font-size:17px; font-weight:700; line-height:1.3; white-space:nowrap; }
   .wx .wxd span { display:block; font-weight:600; color:var(--muted); }
@@ -217,12 +219,52 @@
   #kidsApp .seg { display:flex; flex-wrap:wrap; margin-bottom:14px; } #kidsApp .seg button { flex:1 1 90px; }
   #kidsApp .items { margin-top:14px; }
   #kidsApp .task { min-height:54px; font-size:19px; }
+
+  /* ---------- Picture background with frosted-glass cards (set on the setup screen) ---------- */
+  .bglayer { position:absolute; inset:0; background:#2B2119 center/cover no-repeat; opacity:0; transition:opacity 1.4s ease; z-index:0; pointer-events:none; }
+  .bglayer.on { opacity:1; }
+  #bgShade { position:absolute; inset:0; z-index:0; pointer-events:none; display:none;
+             background:radial-gradient(ellipse at 50% 40%, transparent 55%, rgba(20,12,4,.28) 100%), linear-gradient(to bottom, rgba(20,12,4,.10), transparent 30%, rgba(20,12,4,.16)); }
+  body.photo #bgShade { display:block; }
+  body.photo .left, body.photo .card { position:relative; z-index:1; }
+  body.photo { background:#2B2119; }
+  body.photo {
+    background:#2B2119;
+    --card:rgba(255,250,243,.40); --soft:rgba(255,255,255,.40); --line:rgba(255,255,255,.55); --done:rgba(255,255,255,.18);
+    --shop:rgba(255,248,238,.40); --shopLine:rgba(255,255,255,.55); --track:rgba(70,50,30,.14); --ink:#2B2722; --ink2:#423C35; --muted:#5D554A;
+    --glassEdge:rgba(255,255,255,.70); --glassShadow:0 24px 60px -18px rgba(48,26,6,.45), 0 2px 6px rgba(48,26,6,.08);
+  }
+  [data-theme="evening"] body.photo {
+    --card:rgba(26,21,17,.56); --soft:rgba(255,255,255,.07); --line:rgba(255,255,255,.13); --done:rgba(255,255,255,.04);
+    --shop:rgba(26,21,17,.56); --shopLine:rgba(255,255,255,.13); --track:rgba(255,255,255,.12); --ink:#F1EADD; --ink2:#DDD4C4; --muted:#B3AA9B;
+    --glassEdge:rgba(255,255,255,.16); --glassShadow:0 24px 60px -18px rgba(0,0,0,.6), 0 2px 6px rgba(0,0,0,.25);
+  }
+  body.photo .card, body.photo .header, body.photo .panel {
+    background:var(--card); border:1px solid var(--line); border-radius:28px;
+    -webkit-backdrop-filter:blur(30px) saturate(150%) brightness(1.04); backdrop-filter:blur(30px) saturate(150%) brightness(1.04);
+    box-shadow:inset 0 1px 0 var(--glassEdge), var(--glassShadow);
+  }
+  body.photo .header { padding:0 26px 0 30px; height:96px; margin-bottom:-16px; }
+  body.photo .wx { border-left-color:var(--line); }
+  body.photo .ev, body.photo .wday { background:var(--soft); box-shadow:inset 0 0 0 1px var(--line); }
+  body.photo .wev { background:var(--soft); border-color:transparent; box-shadow:inset 0 0 0 1px var(--line); }
+  body.photo .task { background:var(--soft); border-color:var(--line); }
+  body.photo .task.done { background:var(--done); }
+  body.photo .iconbtn { background:var(--soft); border-color:var(--line); }
+  body.photo .doodles { display:none; }
+  body.photo .daycard h2, body.photo .list h2, body.photo .week h2 { letter-spacing:-.015em; }
+  body.photo .overlay { -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px); }
+  @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+    body.photo .card, body.photo .header, body.photo .panel { background:rgba(255,251,245,.90); }
+    [data-theme="evening"] body.photo .card, [data-theme="evening"] body.photo .header, [data-theme="evening"] body.photo .panel { background:rgba(30,25,20,.90); }
+  }
 </style>
 </head>
 <body>
 
 <!-- ================= TV HUB ================= -->
 <div id="stage">
+  <div class="bglayer" id="bgA"></div><div class="bglayer" id="bgB"></div><div id="bgShade"></div>
   <div class="left">
     <div class="header">
       <div style="display:flex;align-items:baseline;gap:20px">
@@ -231,9 +273,8 @@
           <div class="date" id="date"></div>
           <div class="muted" style="font-size:18px" id="greet"></div>
         </div>
-        <div class="wx" id="wx" style="display:none"></div>
       </div>
-      <div class="legend" id="legend"></div>
+      <div class="wx" id="wx" style="display:none"></div>
     </div>
 
     <div class="days2">
@@ -248,7 +289,7 @@
     </div>
 
     <section class="card week">
-      <h2>This week</h2>
+      <div class="wh"><h2>This week</h2><div class="legend" id="legend"></div></div>
       <div class="wgrid" id="weekGrid"></div>
     </section>
   </div>
@@ -769,7 +810,33 @@ function renderClock() {
 function render() {
   if (!DATA) return;
   if (MODE === 'kids') { renderKidsApp(); return; }
-  renderCalendar(); renderLists(); renderBudget(); renderClock();
+  renderCalendar(); renderLists(); renderBudget(); renderClock(); applyLook();
+}
+
+/* ---------- background picture: preloads, then fades in; several pictures take turns ---------- */
+let bgShown = null, bgFront = 'bgA', bgFailed = {};
+function applyLook() {
+  if (MODE !== 'hub' || !CFG) return;
+  const look = CFG.look || {};
+  const pics = (look.backgrounds || []).filter(u => /^https:\/\/[^\s"'()<>\\]+$/i.test(u) && !bgFailed[u]);
+  if (!pics.length) { document.body.classList.remove('photo'); ['bgA', 'bgB'].forEach(id => $(id).classList.remove('on')); bgShown = null; return; }
+  const now = new Date();
+  const step = look.rotate === 'hour' ? Math.floor(now.getTime() / 36e5)
+             : look.rotate === 'day' ? Math.floor((now.getTime() - now.getTimezoneOffset() * 6e4) / 864e5) : 0;
+  const url = pics[step % pics.length];
+  if (url === bgShown) return;
+  bgShown = url;
+  const img = new Image();
+  img.onload = () => {
+    if (bgShown !== url) return;
+    const back = bgFront === 'bgA' ? 'bgB' : 'bgA';
+    $(back).style.backgroundImage = 'url("' + url + '")';
+    $(back).classList.add('on'); $(bgFront).classList.remove('on');
+    bgFront = back;
+    document.body.classList.add('photo');
+  };
+  img.onerror = () => { bgFailed[url] = true; if (bgShown === url) { bgShown = null; applyLook(); } };
+  img.src = url;
 }
 function load() {
   google.script.run.withSuccessHandler(d => { lastOk = Date.now(); if (pending === 0) { applyConfig(d.cfg); DATA = d; render(); } })
@@ -891,7 +958,7 @@ else { wireHub(); fit(); addEventListener('resize', fit); renderClock(); }
 applyTheme();
 load();
 setInterval(() => { if (pending === 0) load(); }, 60000);
-setInterval(() => { applyTheme(); if (MODE === 'hub') { renderClock(); if (DATA) renderCalendar(); } }, 30000);
+setInterval(() => { applyTheme(); if (MODE === 'hub') { renderClock(); if (DATA) renderCalendar(); applyLook(); } }, 30000);
 // No automatic page reloads: Apps Script runs this page in a one-time inner frame,
 // and reloading that frame leaves a blank white screen. Data refreshes every minute instead.
 </script>

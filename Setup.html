@@ -20,7 +20,11 @@
   input[type=text], input[type=email], input[type=number], select {
     width:100%; height:46px; padding:0 12px; border:1.5px solid var(--line); border-radius:12px; background:#fff; color:var(--ink);
     font:inherit; font-size:16px; outline:none; }
-  input:focus, select:focus { border-color:var(--accent); }
+  input:focus, select:focus, textarea:focus { border-color:var(--accent); }
+  textarea { width:100%; padding:10px 12px; border:1.5px solid var(--line); border-radius:12px; background:#fff; color:var(--ink);
+             font:inherit; font-size:14px; line-height:1.5; outline:none; resize:vertical; }
+  .thumbs { display:flex; gap:10px; flex-wrap:wrap; margin:-4px 0 14px; }
+  .thumbs span { width:128px; height:72px; border-radius:10px; background:var(--soft) center/cover no-repeat; border:1px solid var(--line); }
   .row { display:flex; gap:12px; flex-wrap:wrap; }
   .row > .field { flex:1 1 200px; min-width:0; }
   .item { border:1px solid var(--line); border-radius:16px; padding:14px; margin-bottom:12px; background:var(--soft); }
@@ -124,6 +128,15 @@
     </section>
 
     <section>
+      <h2>Background</h2>
+      <p class="hint">Pictures behind the hub's glass cards. Paste a picture's web address (starting with <code>https://</code>), one per line. Change them any time; the hub picks up changes within a minute. Leave empty for the plain look.</p>
+      <div class="field"><label for="bgList">Picture addresses</label><textarea id="bgList" rows="4" spellcheck="false" placeholder="https://…/picture.jpg"></textarea></div>
+      <div id="bgPreview" class="thumbs"></div>
+      <div class="field" style="max-width:300px"><label for="bgRotate">With more than one picture, show a new one</label>
+        <select id="bgRotate"><option value="hour">Every hour</option><option value="day">Every day</option><option value="off">Never (always the first)</option></select></div>
+    </section>
+
+    <section>
       <h2>Shopping</h2>
       <label class="toggle"><span>Start the shopping list fresh every Sunday (unchecked items carry over)</span><input type="checkbox" id="resetOn"></label>
       <label class="toggle"><span>Show a monthly grocery budget</span><input type="checkbox" id="budgetOn"></label>
@@ -202,6 +215,13 @@ function renderCals() {
   $('addCal').classList.toggle('hidden', cals.length >= 4 || !D.calendars.length);
 }
 
+function bgUrls() { return $('bgList').value.split(/\s+/).map(u => u.trim()).filter(Boolean); }
+function renderThumbs() {
+  $('bgPreview').innerHTML = bgUrls().filter(u => /^https:\/\/[^\s"'()<>\\]+$/i.test(u)).slice(0, 20)
+    .map(u => '<span style="background-image:url(&quot;' + esc(u) + '&quot;)"></span>').join('');
+}
+document.addEventListener('input', e => { if (e.target.id === 'bgList') renderThumbs(); });
+
 function syncSubs() {
   $('ptsBox').classList.toggle('hidden', !$('ptsOn').checked);
   $('mailBox').classList.toggle('hidden', !$('mailOn').checked);
@@ -233,6 +253,10 @@ function fill(d) {
   $('remOn').checked = s.reminders.enabled;
   $('resetOn').checked = s.shopping.weeklyReset;
   $('wxOn').checked = !s.weather || s.weather.enabled !== false; $('wxZip').value = (s.weather && s.weather.zip) || '02176';
+  const look = s.look || {};
+  $('bgList').value = (look.backgrounds || []).join('\n');
+  $('bgRotate').value = look.rotate || 'day';
+  renderThumbs();
   $('budgetOn').checked = s.budget.enabled; $('monthly').value = s.budget.monthly;
   $('cardsOn').checked = s.budget.cardAlerts; $('alertQuery').value = s.budget.alertQuery; $('storeWords').value = s.budget.storeWords;
   if (d.timezone.script !== d.timezone.calendar) {
@@ -298,6 +322,7 @@ function collect() {
     reminders: { enabled: $('remOn').checked },
     shopping: { weeklyReset: $('resetOn').checked },
     weather: { enabled: $('wxOn').checked, zip: $('wxZip').value.trim() },
+    look: { backgrounds: bgUrls(), rotate: $('bgRotate').value },
     budget: { enabled: $('budgetOn').checked, monthly: n('monthly'), cardAlerts: $('cardsOn').checked,
               alertQuery: $('alertQuery').value.trim(), storeWords: $('storeWords').value.trim() }
   };

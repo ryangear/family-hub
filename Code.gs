@@ -44,6 +44,10 @@ function defaultSettings_() {
     reminders: { enabled: true },
     shopping: { weeklyReset: true },
     weather: { enabled: true, zip: '02176' },          // US ZIP code for the weather in the header
+    look: {                                            // background pictures behind glass cards
+      backgrounds: ['https://cdn.shopify.com/s/files/1/0653/6842/4648/files/F024.jpg?v=1743418482'],
+      rotate: 'day'                                    // with several pictures: 'off', 'hour' or 'day'
+    },
     budget: {
       enabled: false, monthly: 1000,
       cardAlerts: false, alertQuery: '',
@@ -136,6 +140,7 @@ function clientConfig_(s) {
     points: { enabled: !!s.points.enabled, perTask: s.points.perTask, clearBonus: s.points.clearBonus, goal: s.points.goal },
     budget: !!s.budget.enabled,
     weather: !!s.weather.enabled,
+    look: { backgrounds: (s.look.backgrounds || []).slice(0, 20), rotate: s.look.rotate },
     weeklyReset: !!s.shopping.weeklyReset
   };
 }
@@ -314,6 +319,12 @@ function saveSettings(key, input) {
   const zip = str(w.zip, 10).replace(/\D/g, '').slice(0, 5);
   s.weather = { enabled: w.enabled !== false, zip: zip.length === 5 ? zip : (prev.weather.zip || '02176') };
   if (s.weather.enabled && !geocodeZip_(s.weather.zip)) throw new Error('Could not find ZIP code ' + s.weather.zip + ' for the weather.');
+  const lk = input.look || {};
+  const pics = (Array.isArray(lk.backgrounds) ? lk.backgrounds : String(lk.backgrounds || '').split(/\s+/))
+    .map(u => String(u).trim()).filter(Boolean);
+  const badPic = pics.find(u => !/^https:\/\/[^\s"'()<>\\]+$/i.test(u) || u.length > 600);
+  if (badPic) throw new Error('Each background picture must be a web address starting with https:// (this one isn\'t: ' + badPic.slice(0, 60) + ')');
+  s.look = { backgrounds: pics.slice(0, 20), rotate: ['off', 'hour', 'day'].indexOf(lk.rotate) >= 0 ? lk.rotate : 'day' };
 
   PropertiesService.getScriptProperties().setProperty('SETTINGS', JSON.stringify(s));
   CacheService.getScriptCache().remove('lists');

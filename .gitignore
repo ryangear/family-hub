@@ -5,3 +5,4 @@ tv-app/build/
 tv-app/*.wgt
 # clasp's link to your own Apps Script project
 .clasp.json
+tv-app/addons.log

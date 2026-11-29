@@ -872,7 +872,10 @@ function davMethod_(url, method, depth, body, creds) {
     payload: JSON.stringify({ url: url, method: method, depth: depth, body: body || '', user: creds.user, pass: creds.pass }),
     muteHttpExceptions: true
   });
-  if (res.getResponseCode() !== 200) throw new Error('The Apple calendar relay answered ' + res.getResponseCode() + '.');
+  if (res.getResponseCode() !== 200) {
+    let why = ''; try { why = JSON.parse(res.getContentText()).error || ''; } catch (err) { why = ''; }
+    throw new Error('The Apple calendar relay answered ' + res.getResponseCode() + (why ? ' (' + why + ')' : '') + ' for ' + url.replace(/^https:\/\/([^\/]+).*/, '$1') + '.');
+  }
   return JSON.parse(res.getContentText());
 }
 

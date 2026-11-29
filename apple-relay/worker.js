@@ -7,7 +7,8 @@
  * - It keeps nothing: the Apple ID and app password come with each request
  *   from the hub's private settings and are never stored or logged here.
  */
-const ALLOWED_HOST = /^([a-z0-9-]+\.)*caldav\.icloud\.com$/i;
+// Apple's front door (caldav.icloud.com) and the numbered servers it hands out (e.g. p52-caldav.icloud.com)
+const ALLOWED_HOST = /^(p\d+-)?caldav\.icloud\.com$/i;
 const METHODS = ['PROPFIND', 'REPORT'];
 
 function timingSafeEqual(a, b) {

@@ -254,6 +254,21 @@
   body.photo .doodles { display:none; }
   body.photo .daycard h2, body.photo .list h2, body.photo .week h2 { letter-spacing:-.015em; }
   body.photo .overlay { -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px); }
+  /* Glass strength (setup screen): clear shows the most picture, frosted the least */
+  body.photo.glass-clear { --card:rgba(255,250,243,.10); --shop:rgba(255,248,238,.10); --soft:rgba(255,252,247,.58); --done:rgba(255,255,255,.34); --line:rgba(255,255,255,.50); }
+  body.photo.glass-light { --card:rgba(255,250,243,.22); --shop:rgba(255,248,238,.22); --soft:rgba(255,252,247,.50); --done:rgba(255,255,255,.28); }
+  [data-theme="evening"] body.photo.glass-clear { --card:rgba(20,16,12,.16); --shop:rgba(20,16,12,.16); --soft:rgba(22,18,14,.58); --done:rgba(22,18,14,.40); --line:rgba(255,255,255,.16); }
+  [data-theme="evening"] body.photo.glass-light { --card:rgba(20,16,12,.32); --shop:rgba(20,16,12,.32); --soft:rgba(22,18,14,.50); --done:rgba(22,18,14,.34); }
+  body.photo.glass-clear .card, body.photo.glass-clear .header { -webkit-backdrop-filter:blur(3px) saturate(120%); backdrop-filter:blur(3px) saturate(120%); }
+  body.photo.glass-light .card, body.photo.glass-light .header { -webkit-backdrop-filter:blur(10px) saturate(140%); backdrop-filter:blur(10px) saturate(140%); }
+  /* With clearer glass, words that sit straight on the picture get a soft halo so they stay readable */
+  body.photo.glass-clear .header, body.photo.glass-light .header { --card:rgba(255,250,243,.55); }
+  [data-theme="evening"] body.photo.glass-clear .header, [data-theme="evening"] body.photo.glass-light .header { --card:rgba(20,16,12,.55); }
+  body.photo.glass-clear .card h2, body.photo.glass-light .card h2, body.photo.glass-clear .daycard .sub, body.photo.glass-clear .list .lh,
+  body.photo.glass-clear .wh .legend, body.photo.glass-clear .empty, body.photo.glass-clear .more { text-shadow:0 0 10px rgba(255,250,243,.95), 0 0 3px rgba(255,250,243,.9); }
+  [data-theme="evening"] body.photo.glass-clear .card h2, [data-theme="evening"] body.photo.glass-light .card h2, [data-theme="evening"] body.photo.glass-clear .daycard .sub,
+  [data-theme="evening"] body.photo.glass-clear .list .lh, [data-theme="evening"] body.photo.glass-clear .empty, [data-theme="evening"] body.photo.glass-clear .more { text-shadow:0 0 10px rgba(0,0,0,.9), 0 0 3px rgba(0,0,0,.8); }
+  body.photo.glass-clear .daycard .sub, body.photo.glass-clear .empty, body.photo.glass-clear .more { color:var(--ink2); }
   @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
     body.photo .card, body.photo .header, body.photo .panel { background:rgba(255,251,245,.90); }
     [data-theme="evening"] body.photo .card, [data-theme="evening"] body.photo .header, [data-theme="evening"] body.photo .panel { background:rgba(30,25,20,.90); }
@@ -819,6 +834,7 @@ function applyLook() {
   if (MODE !== 'hub' || !CFG) return;
   const look = CFG.look || {};
   const pics = (look.backgrounds || []).filter(u => /^https:\/\/[^\s"'()<>\\]+$/i.test(u) && !bgFailed[u]);
+  ['clear', 'light', 'frosted'].forEach(g => document.body.classList.toggle('glass-' + g, (look.glass || 'clear') === g));
   if (!pics.length) { document.body.classList.remove('photo'); ['bgA', 'bgB'].forEach(id => $(id).classList.remove('on')); bgShown = null; return; }
   const now = new Date();
   const step = look.rotate === 'hour' ? Math.floor(now.getTime() / 36e5)

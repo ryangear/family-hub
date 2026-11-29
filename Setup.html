@@ -134,6 +134,8 @@
       <div id="bgPreview" class="thumbs"></div>
       <div class="field" style="max-width:300px"><label for="bgRotate">With more than one picture, show a new one</label>
         <select id="bgRotate"><option value="hour">Every hour</option><option value="day">Every day</option><option value="off">Never (always the first)</option></select></div>
+      <div class="field" style="max-width:300px"><label for="bgGlass">Glass over the picture</label>
+        <select id="bgGlass"><option value="clear">Clear (see the most picture)</option><option value="light">Light frost</option><option value="frosted">Frosted (easiest to read)</option></select></div>
     </section>
 
     <section>
@@ -256,6 +258,7 @@ function fill(d) {
   const look = s.look || {};
   $('bgList').value = (look.backgrounds || []).join('\n');
   $('bgRotate').value = look.rotate || 'day';
+  $('bgGlass').value = look.glass || 'clear';
   renderThumbs();
   $('budgetOn').checked = s.budget.enabled; $('monthly').value = s.budget.monthly;
   $('cardsOn').checked = s.budget.cardAlerts; $('alertQuery').value = s.budget.alertQuery; $('storeWords').value = s.budget.storeWords;
@@ -322,7 +325,7 @@ function collect() {
     reminders: { enabled: $('remOn').checked },
     shopping: { weeklyReset: $('resetOn').checked },
     weather: { enabled: $('wxOn').checked, zip: $('wxZip').value.trim() },
-    look: { backgrounds: bgUrls(), rotate: $('bgRotate').value },
+    look: { backgrounds: bgUrls(), rotate: $('bgRotate').value, glass: $('bgGlass').value },
     budget: { enabled: $('budgetOn').checked, monthly: n('monthly'), cardAlerts: $('cardsOn').checked,
               alertQuery: $('alertQuery').value.trim(), storeWords: $('storeWords').value.trim() }
   };

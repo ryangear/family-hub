@@ -46,7 +46,8 @@ function defaultSettings_() {
     weather: { enabled: true, zip: '02176' },          // US ZIP code for the weather in the header
     look: {                                            // background pictures behind glass cards
       backgrounds: ['https://cdn.shopify.com/s/files/1/0653/6842/4648/files/F024.jpg?v=1743418482'],
-      rotate: 'day'                                    // with several pictures: 'off', 'hour' or 'day'
+      rotate: 'day',                                   // with several pictures: 'off', 'hour' or 'day'
+      glass: 'clear'                                   // how see-through the cards are: 'clear', 'light' or 'frosted'
     },
     budget: {
       enabled: false, monthly: 1000,
@@ -140,7 +141,7 @@ function clientConfig_(s) {
     points: { enabled: !!s.points.enabled, perTask: s.points.perTask, clearBonus: s.points.clearBonus, goal: s.points.goal },
     budget: !!s.budget.enabled,
     weather: !!s.weather.enabled,
-    look: { backgrounds: (s.look.backgrounds || []).slice(0, 20), rotate: s.look.rotate },
+    look: { backgrounds: (s.look.backgrounds || []).slice(0, 20), rotate: s.look.rotate, glass: s.look.glass },
     weeklyReset: !!s.shopping.weeklyReset
   };
 }
@@ -324,7 +325,8 @@ function saveSettings(key, input) {
     .map(u => String(u).trim()).filter(Boolean);
   const badPic = pics.find(u => !/^https:\/\/[^\s"'()<>\\]+$/i.test(u) || u.length > 600);
   if (badPic) throw new Error('Each background picture must be a web address starting with https:// (this one isn\'t: ' + badPic.slice(0, 60) + ')');
-  s.look = { backgrounds: pics.slice(0, 20), rotate: ['off', 'hour', 'day'].indexOf(lk.rotate) >= 0 ? lk.rotate : 'day' };
+  s.look = { backgrounds: pics.slice(0, 20), rotate: ['off', 'hour', 'day'].indexOf(lk.rotate) >= 0 ? lk.rotate : 'day',
+             glass: ['clear', 'light', 'frosted'].indexOf(lk.glass) >= 0 ? lk.glass : 'clear' };
 
   PropertiesService.getScriptProperties().setProperty('SETTINGS', JSON.stringify(s));
   CacheService.getScriptCache().remove('lists');

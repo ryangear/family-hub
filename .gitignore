@@ -8,3 +8,5 @@ tv-app/*.wgt
 tv-app/addons.log
 # Apple relay address and key (never committed)
 Secrets.gs
+apple-relay/.relay-key
+apple-relay/.wrangler/

@@ -42,7 +42,8 @@ function defaultSettings_() {
     points: { enabled: true, perTask: 10, clearBonus: 25, goal: 100, rewardEmail: '' },
     dailyEmail: { enabled: true, hour: 7 },
     reminders: { enabled: true },
-    shopping: { weeklyReset: true, source: 'google', anylistName: '' },   // source: 'google' (Tasks) or 'anylist'
+    shopping: { weeklyReset: true, source: 'google', anylistName: '' },
+    parentList: { source: 'google', anylistName: '' },    // "Your list" card: Google Tasks or an AnyList list   // source: 'google' (Tasks) or 'anylist'
     weather: { enabled: true, zip: '02176' },          // US ZIP code for the weather in the header
     look: {                                            // background pictures behind glass cards
       backgrounds: ['https://cdn.shopify.com/s/files/1/0653/6842/4648/files/F024.jpg?v=1743418482'],
@@ -79,7 +80,12 @@ function merge_(base, over) {
 
 function tz_() { return Session.getScriptTimeZone(); }
 
-function parentListTitle_(s) { return (s.titles.parent || '').trim() || (s.parent.name + "'s list"); }
+function parentListTitle_(s) {
+  const own = (s.titles.parent || '').trim();
+  if (own) return own;
+  if (s.parentList && s.parentList.source === 'anylist' && s.parentList.anylistName) return s.parentList.anylistName;
+  return s.parent.name + "'s list";
+}
 
 /* ============================================================
  * WEB APP
@@ -153,7 +159,8 @@ function clientConfig_(s) {
     weather: !!s.weather.enabled,
     look: { backgrounds: (s.look.backgrounds || []).slice(0, 20), rotate: s.look.rotate, glass: s.look.glass },
     weeklyReset: !!s.shopping.weeklyReset && s.shopping.source !== 'anylist',
-    shopSource: s.shopping.source === 'anylist' ? 'anylist' : 'google'
+    shopSource: s.shopping.source === 'anylist' ? 'anylist' : 'google',
+    parentSource: s.parentList.source === 'anylist' ? 'anylist' : 'google'
   };
 }
 
@@ -177,9 +184,15 @@ function getHubData(key) {
   if (mode === 'kids') return out;
 
   out.events = getEvents_(s);
-  out.parent = L.parent ? simpleTasks_(L.parent.id, startOfDay_(new Date()).getTime()) : [];
+  if (s.parentList.source === 'anylist') {
+    const a = anylistItems_(s.parentList.anylistName);
+    out.parent = a.items.map(it => ({ id: it.id, text: it.text, done: it.done, due: '' }));
+    if (a.error) out.parentError = a.error;
+  } else {
+    out.parent = L.parent ? simpleTasks_(L.parent.id, startOfDay_(new Date()).getTime()) : [];
+  }
   if (s.shopping.source === 'anylist') {
-    const a = anylistShop_(s.shopping.anylistName);
+    const a = anylistItems_(s.shopping.anylistName);
     out.shop = a.items;
     out.shopTitle = a.title;
     if (a.error) out.shopError = a.error;
@@ -298,9 +311,11 @@ function saveSettings(key, input) {
   // Task lists: pick an existing one, or create a new one by name
   const lists = {};
   const fromAnyList = !!(input.shopping && input.shopping.source === 'anylist');
+  const parentFromAnyList = !!(input.parentList && input.parentList.source === 'anylist');
   ['parent', 'kids', 'shop'].forEach(k => {
     const v = (input.lists || {})[k] || {};
     if (k === 'shop' && fromAnyList && !v.id && !v.create) { lists[k] = ''; return; }
+    if (k === 'parent' && parentFromAnyList && !v.id && !v.create) { lists[k] = ''; return; }
     if (v.create) {
       const name = str(v.create, 60);
       if (!name) throw new Error('Give the new list a name.');
@@ -337,6 +352,8 @@ function saveSettings(key, input) {
   s.shopping = { weeklyReset: !(input.shopping && input.shopping.weeklyReset === false),
                  source: fromAnyList ? 'anylist' : 'google', anylistName: str(input.shopping && input.shopping.anylistName, 80) };
   if (fromAnyList && !s.shopping.anylistName) throw new Error('Pick which AnyList list to show.');
+  s.parentList = { source: parentFromAnyList ? 'anylist' : 'google', anylistName: str(input.parentList && input.parentList.anylistName, 80) };
+  if (parentFromAnyList && !s.parentList.anylistName) throw new Error('Pick which AnyList list to show as your list.');
   const b = input.budget || {};
   s.budget = { enabled: !!b.enabled, monthly: num(b.monthly, 1000, 1, 1000000),
                cardAlerts: !!b.cardAlerts, alertQuery: str(b.alertQuery, 300), storeWords: str(b.storeWords, 600) || prev.budget.storeWords };
@@ -372,6 +389,7 @@ function lists_(s) {
   const label = { parent: parentListTitle_(s), kids: s.titles.kids || 'Kids', shop: 'Shopping' };
   ['parent', 'kids', 'shop'].forEach(k => {
     if (k === 'shop' && s.shopping.source === 'anylist') return;
+    if (k === 'parent' && s.parentList.source === 'anylist') return;
     const id = s.lists[k];
     try {
       const l = id ? Tasks.Tasklists.get(id) : null;
@@ -1195,8 +1213,8 @@ function anylistCall_(listName) {
   return body;
 }
 
-/** The chosen AnyList list as hub shopping items. Cached 3 minutes; on trouble shows the last good copy. */
-function anylistShop_(listName) {
+/** An AnyList list as hub items (only what's still open). Cached 3 minutes; on trouble shows the last good copy. */
+function anylistItems_(listName) {
   const cache = CacheService.getScriptCache();
   const ck = 'al_' + listName;
   const hit = cache.get(ck);
@@ -1215,10 +1233,10 @@ function anylistShop_(listName) {
       }))
     };
     const json = JSON.stringify(out);
-    if (json.length < 90000) { cache.put(ck, json, 180); props.setProperty('ANYLIST_LAST', json); }
+    if (json.length < 90000) { cache.put(ck, json, 180); props.setProperty('AL_LAST_' + listName.slice(0, 60), json); }
     return out;
   } catch (err) {
-    const last = JSON.parse(props.getProperty('ANYLIST_LAST') || 'null') || { title: listName || 'Groceries', items: [] };
+    const last = JSON.parse(props.getProperty('AL_LAST_' + String(listName).slice(0, 60)) || 'null') || { title: listName || 'AnyList', items: [] };
     last.error = String(err && err.message || err);
     return last;
   }

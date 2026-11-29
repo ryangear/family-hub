@@ -83,6 +83,12 @@
       <p class="hint">Pick the lists the hub shows. You and the kids can keep using the Google Tasks app on your phones as usual.</p>
       <div id="lists"></div>
       <div class="row">
+        <div class="field"><label for="parentSrc">Your list comes from</label>
+          <select id="parentSrc"><option value="google">Google Tasks (the list picked above)</option><option value="anylist">AnyList app</option></select></div>
+        <div class="field hidden" id="alParentBox"><label for="alParent">AnyList list to show as your list</label><select id="alParent"><option value="">Loading your AnyList lists…</option></select></div>
+      </div>
+      <p class="hint hidden" id="alParentMsg"></p>
+      <div class="row">
         <div class="field"><label for="parentTitle">Title for your list card</label><input type="text" id="parentTitle" maxlength="40" placeholder=""></div>
         <div class="field"><label for="kidsTitle">Title for the kids' card</label><input type="text" id="kidsTitle" maxlength="40" placeholder="Kids"></div>
       </div>
@@ -236,27 +242,47 @@ function renderCals() {
 }
 
 /* ---------- AnyList ---------- */
-let alWanted = '', alLoaded = false;
+let alWanted = '', alParentWanted = '', alNames = null, alLoading = false;
+function fillAnyListPicker(sel, msgEl, wanted, guess) {
+  if (!alNames || !alNames.length) return;
+  const pick = alNames.indexOf(wanted) >= 0 ? wanted : (alNames.find(n => guess.test(n)) || alNames[0]);
+  $(sel).innerHTML = alNames.map(n => '<option' + (n === pick ? ' selected' : '') + '>' + esc(n) + '</option>').join('');
+}
+function loadAnyList() {
+  if (alNames || alLoading) { fillAll(); return; }
+  alLoading = true;
+  google.script.run.withSuccessHandler(r => {
+    alLoading = false;
+    if (r.error || !(r.lists || []).length) {
+      const why = '<span class="err">' + esc(r.error || 'No lists found in AnyList.') + '</span>';
+      $('alMsg').innerHTML = why; $('alParentMsg').innerHTML = why; $('alParentMsg').classList.remove('hidden');
+      if (alWanted) $('alName').innerHTML = '<option>' + esc(alWanted) + '</option>';
+      if (alParentWanted) $('alParent').innerHTML = '<option>' + esc(alParentWanted) + '</option>';
+      return;
+    }
+    alNames = r.lists;
+    fillAll();
+  }).anylistLists(KEY);
+}
+function fillAll() {
+  fillAnyListPicker('alName', 'alMsg', alWanted, /grocer/i);
+  fillAnyListPicker('alParent', 'alParentMsg', alParentWanted, /to ?do/i);
+}
 function syncShopSrc() {
   const on = $('shopSrc').value === 'anylist';
   $('alBox').classList.toggle('hidden', !on);
   $('resetRow').classList.toggle('hidden', on);          // AnyList keeps its own list; no Sunday reset
-  if (on && !alLoaded) {
-    alLoaded = true;
-    google.script.run.withSuccessHandler(r => {
-      const names = r.lists || [];
-      if (r.error || !names.length) {
-        $('alName').innerHTML = alWanted ? '<option>' + esc(alWanted) + '</option>' : '<option value="">(none found)</option>';
-        $('alMsg').innerHTML = '<span class="err">' + esc(r.error || 'No lists found in AnyList.') + '</span>';
-        alLoaded = false;
-        return;
-      }
-      const pick = names.indexOf(alWanted) >= 0 ? alWanted : (names.find(n => /grocer/i.test(n)) || names[0]);
-      $('alName').innerHTML = names.map(n => '<option' + (n === pick ? ' selected' : '') + '>' + esc(n) + '</option>').join('');
-    }).anylistLists(KEY);
-  }
+  if (on) loadAnyList();
 }
-document.addEventListener('change', e => { if (e.target.id === 'shopSrc') syncShopSrc(); });
+function syncParentSrc() {
+  const on = $('parentSrc').value === 'anylist';
+  $('alParentBox').classList.toggle('hidden', !on);
+  if (on) loadAnyList();
+}
+document.addEventListener('change', e => {
+  if (e.target.id === 'shopSrc') syncShopSrc();
+  if (e.target.id === 'parentSrc') syncParentSrc();
+});
 
 /* ---------- Apple calendars ---------- */
 const isApple = id => String(id || '').indexOf('apple:') === 0;
@@ -337,7 +363,10 @@ function fill(d) {
   $('resetOn').checked = s.shopping.weeklyReset;
   $('shopSrc').value = s.shopping.source === 'anylist' ? 'anylist' : 'google';
   alWanted = s.shopping.anylistName || '';
-  syncShopSrc();
+  const pl = s.parentList || {};
+  $('parentSrc').value = pl.source === 'anylist' ? 'anylist' : 'google';
+  alParentWanted = pl.anylistName || '';
+  syncShopSrc(); syncParentSrc();
   $('wxOn').checked = !s.weather || s.weather.enabled !== false; $('wxZip').value = (s.weather && s.weather.zip) || '02176';
   const look = s.look || {};
   $('bgList').value = (look.backgrounds || []).join('\n');
@@ -410,6 +439,7 @@ function collect() {
     dailyEmail: { enabled: $('mailOn').checked, hour: n('mailHour') },
     reminders: { enabled: $('remOn').checked },
     shopping: { weeklyReset: $('resetOn').checked, source: $('shopSrc').value, anylistName: $('alName').value || '' },
+    parentList: { source: $('parentSrc').value, anylistName: $('alParent').value || '' },
     weather: { enabled: $('wxOn').checked, zip: $('wxZip').value.trim() },
     look: { backgrounds: bgUrls(), rotate: $('bgRotate').value, glass: $('bgGlass').value },
     budget: { enabled: $('budgetOn').checked, monthly: n('monthly'), cardAlerts: $('cardsOn').checked,
@@ -423,9 +453,12 @@ function check(v) {
   if (nm.some((x, i) => nm.indexOf(x) !== i)) return 'Each kid needs a different name.';
   const fromAnyList = v.shopping.source === 'anylist';
   if (fromAnyList && !v.shopping.anylistName) return 'Pick which AnyList list to show (Shopping section).';
+  const parentFromAnyList = v.parentList.source === 'anylist';
+  if (parentFromAnyList && !v.parentList.anylistName) return 'Pick which AnyList list to show as your list.';
   for (const k of ['parent', 'kids', 'shop']) {
     const l = v.lists[k] || {};
     if (k === 'shop' && fromAnyList && !l.id && l.create == null) continue;
+    if (k === 'parent' && parentFromAnyList && !l.id && l.create == null) continue;
     if (!l.id && l.create == null) return 'Pick a Google Tasks list for each card.';
     if (l.create != null && !l.create.trim()) return 'Give the new list a name.';
   }

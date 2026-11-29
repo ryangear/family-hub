@@ -102,6 +102,8 @@ function doGet(e) {
   if (!s && mode === 'kids') return page('Almost ready. A grown-up still needs to finish the setup screen.');
 
   const base = ScriptApp.getService().getUrl();
+  // Remember the real published address: run from the editor, Google only reports a test (/dev) link
+  if (/\/exec$/.test(base) && props.getProperty('BASE_URL') !== base) props.setProperty('BASE_URL', base);
   const t = HtmlService.createTemplateFromFile(mode === 'setup' ? 'Setup' : 'Index');
   t.mode = mode;
   t.key = p.k;
@@ -566,7 +568,7 @@ function dailyKidsEmail() {
   const all = allTasks_(L.id);
   const points = s.points.enabled ? updatePoints_(all, s) : null;
   const tasks = kidsFromAll_(all, startOfWeek_().getTime(), s);
-  const kidsUrl = ScriptApp.getService().getUrl() + '?k=' + PropertiesService.getScriptProperties().getProperty('KIDS_KEY');
+  const kidsUrl = (PropertiesService.getScriptProperties().getProperty('BASE_URL') || ScriptApp.getService().getUrl()) + '?k=' + PropertiesService.getScriptProperties().getProperty('KIDS_KEY');
   const today = Utilities.formatDate(new Date(), tz_(), 'EEEE, MMMM d');
 
   s.kids.forEach(kid => {
@@ -907,8 +909,9 @@ function setup() {
 /** After deploying, run this to get your links. */
 function showLinks() {
   const props = PropertiesService.getScriptProperties();
-  const base = ScriptApp.getService().getUrl();
+  const base = props.getProperty('BASE_URL') || ScriptApp.getService().getUrl();
   if (!base) { Logger.log('Deploy the web app first (Deploy > New deployment > Web app).'); return; }
+  if (/\/dev$/.test(base)) Logger.log('NOTE: these are test links that only work for you. Open your hub once from its published link, then run showLinks again.');
   if (!props.getProperty('HUB_KEY')) { Logger.log('Run setup first.'); return; }
   Logger.log('HUB LINK (keep private; open it on your TV):  ' + base + '?k=' + props.getProperty('HUB_KEY'));
   Logger.log('KIDS PHONE LINK:                              ' + base + '?k=' + props.getProperty('KIDS_KEY'));

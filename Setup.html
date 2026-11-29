@@ -115,6 +115,15 @@
     </section>
 
     <section>
+      <h2>Weather</h2>
+      <label class="toggle"><span>Show the weather at the top of the hub</span><input type="checkbox" id="wxOn"></label>
+      <div class="sub" id="wxBox">
+        <div class="field" style="max-width:240px"><label for="wxZip">ZIP code</label><input type="text" id="wxZip" inputmode="numeric" maxlength="5" placeholder="02176"></div>
+        <p class="hint">Free forecast from Open-Meteo, updated every 15 minutes.</p>
+      </div>
+    </section>
+
+    <section>
       <h2>Shopping</h2>
       <label class="toggle"><span>Start the shopping list fresh every Sunday (unchecked items carry over)</span><input type="checkbox" id="resetOn"></label>
       <label class="toggle"><span>Show a monthly grocery budget</span><input type="checkbox" id="budgetOn"></label>
@@ -198,6 +207,7 @@ function syncSubs() {
   $('mailBox').classList.toggle('hidden', !$('mailOn').checked);
   $('budgetBox').classList.toggle('hidden', !$('budgetOn').checked);
   $('cardsBox').classList.toggle('hidden', !$('cardsOn').checked);
+  $('wxBox').classList.toggle('hidden', !$('wxOn').checked);
   $('parentTitle').placeholder = ($('parentName').value.trim() || 'Mom') + "'s list";
 }
 
@@ -222,6 +232,7 @@ function fill(d) {
     ((h % 12) || 12) + ':00 ' + (h < 12 ? 'AM' : 'PM') + '</option>').join('');
   $('remOn').checked = s.reminders.enabled;
   $('resetOn').checked = s.shopping.weeklyReset;
+  $('wxOn').checked = !s.weather || s.weather.enabled !== false; $('wxZip').value = (s.weather && s.weather.zip) || '02176';
   $('budgetOn').checked = s.budget.enabled; $('monthly').value = s.budget.monthly;
   $('cardsOn').checked = s.budget.cardAlerts; $('alertQuery').value = s.budget.alertQuery; $('storeWords').value = s.budget.storeWords;
   if (d.timezone.script !== d.timezone.calendar) {
@@ -286,6 +297,7 @@ function collect() {
     dailyEmail: { enabled: $('mailOn').checked, hour: n('mailHour') },
     reminders: { enabled: $('remOn').checked },
     shopping: { weeklyReset: $('resetOn').checked },
+    weather: { enabled: $('wxOn').checked, zip: $('wxZip').value.trim() },
     budget: { enabled: $('budgetOn').checked, monthly: n('monthly'), cardAlerts: $('cardsOn').checked,
               alertQuery: $('alertQuery').value.trim(), storeWords: $('storeWords').value.trim() }
   };

@@ -1,0 +1,7 @@
+# The TV app's private hub link and build output never go to GitHub
+tv-app/hub-url.txt
+tv-app/hub-url.js
+tv-app/build/
+tv-app/*.wgt
+# clasp's link to your own Apps Script project
+.clasp.json

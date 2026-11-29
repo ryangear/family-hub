@@ -43,6 +43,7 @@ function defaultSettings_() {
     dailyEmail: { enabled: true, hour: 7 },
     reminders: { enabled: true },
     shopping: { weeklyReset: true },
+    weather: { enabled: true, zip: '02176' },          // US ZIP code for the weather in the header
     budget: {
       enabled: false, monthly: 1000,
       cardAlerts: false, alertQuery: '',
@@ -132,6 +133,7 @@ function clientConfig_(s) {
     schoolTag: !!s.schoolTag,
     points: { enabled: !!s.points.enabled, perTask: s.points.perTask, clearBonus: s.points.clearBonus, goal: s.points.goal },
     budget: !!s.budget.enabled,
+    weather: !!s.weather.enabled,
     weeklyReset: !!s.shopping.weeklyReset
   };
 }
@@ -160,6 +162,7 @@ function getHubData(key) {
   out.shop = L.shop ? shopTasks_(L.shop.id, weekStart) : [];
   out.shopTitle = L.shop ? L.shop.title : '';
   out.budget = s.budget.enabled ? budgetSummary_(s) : null;
+  out.weather = s.weather.enabled ? weather_(s.weather.zip) : null;
   return out;
 }
 
@@ -305,6 +308,10 @@ function saveSettings(key, input) {
   const b = input.budget || {};
   s.budget = { enabled: !!b.enabled, monthly: num(b.monthly, 1000, 1, 1000000),
                cardAlerts: !!b.cardAlerts, alertQuery: str(b.alertQuery, 300), storeWords: str(b.storeWords, 600) || prev.budget.storeWords };
+  const w = input.weather || {};
+  const zip = str(w.zip, 10).replace(/\D/g, '').slice(0, 5);
+  s.weather = { enabled: w.enabled !== false, zip: zip.length === 5 ? zip : (prev.weather.zip || '02176') };
+  if (s.weather.enabled && !geocodeZip_(s.weather.zip)) throw new Error('Could not find ZIP code ' + s.weather.zip + ' for the weather.');
 
   PropertiesService.getScriptProperties().setProperty('SETTINGS', JSON.stringify(s));
   CacheService.getScriptCache().remove('lists');
@@ -808,6 +815,68 @@ function scanCardAlerts() {
 }
 
 /* ============================================================
+ * WEATHER — free, no sign-up: Zippopotam.us finds the ZIP code,
+ * Open-Meteo (open-meteo.com) gives the forecast
+ * ============================================================ */
+
+/** { name, lat, lon } for a US ZIP code, remembered after the first look-up. */
+function geocodeZip_(zip) {
+  const props = PropertiesService.getScriptProperties();
+  const saved = JSON.parse(props.getProperty('GEO') || '{}');
+  if (saved[zip]) return saved[zip];
+  try {
+    const res = UrlFetchApp.fetch('https://api.zippopotam.us/us/' + encodeURIComponent(zip), { muteHttpExceptions: true });
+    if (res.getResponseCode() !== 200) return null;
+    const place = (JSON.parse(res.getContentText()).places || [])[0];
+    if (!place) return null;
+    saved[zip] = { name: place['place name'], lat: Number(place.latitude), lon: Number(place.longitude) };
+    props.setProperty('GEO', JSON.stringify(saved));
+    return saved[zip];
+  } catch (err) { return null; }
+}
+
+/** Current conditions and the next 7 days. Fetched at most every 15 minutes; a failure never breaks the hub. */
+function weather_(zip) {
+  const cache = CacheService.getScriptCache();
+  const ck = 'wx_' + zip;
+  const hit = cache.get(ck);
+  if (hit) return JSON.parse(hit);
+  try {
+    const g = geocodeZip_(zip);
+    if (!g) return null;
+    const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + g.lat + '&longitude=' + g.lon +
+      '&current=temperature_2m,apparent_temperature,weather_code,is_day' +
+      '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max' +
+      '&temperature_unit=fahrenheit&forecast_days=7&timezone=' + encodeURIComponent(tz_());
+    const res = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+    if (res.getResponseCode() !== 200) return null;
+    const out = weatherFrom_(g.name, JSON.parse(res.getContentText()));
+    cache.put(ck, JSON.stringify(out), 900);
+    return out;
+  } catch (err) { return null; }
+}
+
+/** Turns Open-Meteo's answer into what the screen draws. */
+function weatherFrom_(place, d) {
+  const r = Math.round;
+  return {
+    place: place,
+    now: { temp: r(d.current.temperature_2m), feels: r(d.current.apparent_temperature), code: d.current.weather_code, day: d.current.is_day === 1 },
+    days: d.daily.time.map((date, i) => ({
+      date: date, code: d.daily.weather_code[i], hi: r(d.daily.temperature_2m_max[i]), lo: r(d.daily.temperature_2m_min[i]),
+      rain: d.daily.precipitation_probability_max[i] == null ? null : r(d.daily.precipitation_probability_max[i])
+    }))
+  };
+}
+
+/** Run from the editor to check the weather works. */
+function testWeather() {
+  const s = getSettings_() || defaultSettings_();
+  Logger.log(JSON.stringify(weather_(s.weather.zip), null, 2));
+}
+
+
+/* ============================================================
  * SETUP — run once from the editor
  * ============================================================ */
 
@@ -824,6 +893,7 @@ function setup() {
   // Touch each service once so Google asks for every permission now, not later.
   Tasks.Tasklists.list({ maxResults: 1 });
   CalendarApp.getDefaultCalendar();
+  geocodeZip_((getSettings_() || defaultSettings_()).weather.zip);   // asks for the "connect to outside services" permission (weather)
   const myTz = CalendarApp.getDefaultCalendar().getTimeZone();
   if (myTz !== tz_()) {
     Logger.log('NOTE: this project\'s time zone is ' + tz_() + ' but your calendar uses ' + myTz + '. ' +

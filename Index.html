@@ -47,7 +47,19 @@
   .clock { font-size:64px; font-weight:700; letter-spacing:-.02em; line-height:1; }
   .clock small { font-size:22px; font-weight:700; margin-left:6px; letter-spacing:0; }
   .date { font-size:26px; font-weight:700; }
-  .legend { display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:flex-end; max-width:600px; row-gap:6px; }
+  .legend { display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:flex-end; max-width:420px; row-gap:6px; }
+  /* ---------- weather ---------- */
+  .header .date { white-space:nowrap; }
+  .header .legend { flex:1 1 0; min-width:0; margin-left:16px; }
+  .wx { display:flex; align-items:center; gap:12px; padding-left:20px; border-left:2px solid var(--line); }
+  .wx .wxt { font-size:48px; font-weight:700; letter-spacing:-.02em; line-height:1; }
+  .wx .wxd { font-size:17px; font-weight:700; line-height:1.3; white-space:nowrap; }
+  .wx .wxd span { display:block; font-weight:600; color:var(--muted); }
+  .wxi { flex:none; display:block; }
+  .fc { display:inline-flex; align-items:center; gap:6px; font-weight:700; color:var(--ink2); }
+  .fc .lo { color:var(--muted); font-weight:600; }
+  .fc .rn { color:var(--accent2); font-weight:700; }
+  .wfc { display:flex; align-items:center; gap:5px; font-size:15px; margin:-2px 0 2px; }
   .legend .chip { padding:7px 11px; font-size:15px; gap:7px; }
   .chip { display:inline-flex; align-items:center; gap:8px; padding:8px 14px; border-radius:999px; font-size:16px; font-weight:700; white-space:nowrap; }
   .dot { width:10px; height:10px; border-radius:50%; flex:none; }
@@ -219,6 +231,7 @@
           <div class="date" id="date"></div>
           <div class="muted" style="font-size:18px" id="greet"></div>
         </div>
+        <div class="wx" id="wx" style="display:none"></div>
       </div>
       <div class="legend" id="legend"></div>
     </div>
@@ -489,20 +502,82 @@ function updateFade(el) {
 }
 document.addEventListener('scroll', e => { if (e.target.classList && (e.target.classList.contains('wlist') || e.target.classList.contains('evlist'))) updateFade(e.target); }, true);
 
+/* ---------- weather ---------- */
+const WX = { sun:'#D9A441', cloud:'#9AA0A6', rain:'#4F7FCB', snow:'#8FB8DE', bolt:'#E0A030' };
+function wxKind(code) {
+  if (code === 0) return 'clear';
+  if (code <= 2) return 'partly';
+  if (code === 3) return 'cloudy';
+  if (code === 45 || code === 48) return 'fog';
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return 'snow';
+  if (code >= 95) return 'storm';
+  return 'rain';   // drizzle, rain, freezing rain, showers
+}
+function wxText(code) {
+  return { 0:'Clear', 1:'Mostly clear', 2:'Partly cloudy', 3:'Cloudy', 45:'Fog', 48:'Fog', 51:'Light drizzle', 53:'Drizzle', 55:'Drizzle',
+    56:'Freezing drizzle', 57:'Freezing drizzle', 61:'Light rain', 63:'Rain', 65:'Heavy rain', 66:'Freezing rain', 67:'Freezing rain',
+    71:'Light snow', 73:'Snow', 75:'Heavy snow', 77:'Snow', 80:'Showers', 81:'Showers', 82:'Heavy showers', 85:'Snow showers', 86:'Snow showers',
+    95:'Thunderstorms', 96:'Thunderstorms', 99:'Thunderstorms' }[code] || '';
+}
+function wxIcon(code, isDay, size) {
+  const k = wxKind(code), sz = size || 28;
+  const ray = (cx, cy, r) => [0, 45, 90, 135, 180, 225, 270, 315].map(a => {
+    const t = a * Math.PI / 180, c = Math.cos(t), s = Math.sin(t);
+    return '<line x1="' + (cx + c * (r + 3)).toFixed(1) + '" y1="' + (cy + s * (r + 3)).toFixed(1) + '" x2="' + (cx + c * (r + 6.5)).toFixed(1) +
+      '" y2="' + (cy + s * (r + 6.5)).toFixed(1) + '" stroke="' + WX.sun + '" stroke-width="2.4" stroke-linecap="round"/>';
+  }).join('');
+  const sun = (cx, cy, r) => '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="' + WX.sun + '"/>' + ray(cx, cy, r);
+  const moon = (cx, cy, r) => '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="' + WX.sun + '"/>' +
+    '<circle cx="' + (cx + r * .45) + '" cy="' + (cy - r * .35) + '" r="' + (r * .85) + '" fill="var(--bg)"/>';
+  const cloud = (dx, dy) => '<path transform="translate(' + dx + ' ' + dy + ')" d="M10 30h20a7 7 0 0 0 0-14 10 10 0 0 0-19-2 8 8 0 0 0-1 16z" fill="' + WX.cloud + '"/>';
+  const drops = [12, 20, 28].map(x => '<line x1="' + x + '" y1="35" x2="' + (x - 2) + '" y2="41" stroke="' + WX.rain + '" stroke-width="2.6" stroke-linecap="round"/>').join('');
+  const flakes = [12, 20, 28].map(x => '<circle cx="' + x + '" cy="38" r="2.3" fill="' + WX.snow + '"/>').join('');
+  let g;
+  if (k === 'clear') g = isDay === false ? moon(22, 22, 11) : sun(22, 22, 8);
+  else if (k === 'partly') g = (isDay === false ? moon(28, 13, 7) : sun(28, 14, 6)) + cloud(-2, 6);
+  else if (k === 'cloudy') g = cloud(2, 2);
+  else if (k === 'fog') g = [14, 21, 28, 35].map((y, i) => '<line x1="' + (6 + i % 2 * 4) + '" y1="' + y + '" x2="' + (38 - i % 2 * 4) + '" y2="' + y +
+    '" stroke="' + WX.cloud + '" stroke-width="3" stroke-linecap="round"/>').join('');
+  else if (k === 'snow') g = cloud(2, -4) + flakes;
+  else if (k === 'storm') g = cloud(2, -4) + '<path d="M22 28l-5 8h5l-3 7 8-10h-5l3-5z" fill="' + WX.bolt + '"/>';
+  else g = cloud(2, -4) + drops;
+  return '<svg class="wxi" width="' + sz + '" height="' + sz + '" viewBox="0 0 44 44" aria-hidden="true">' + g + '</svg>';
+}
+function ymd(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function wxDay(d) { return ((DATA && DATA.weather && DATA.weather.days) || []).find(x => x.date === ymd(d)) || null; }
+function fcHtml(d, size) {
+  const f = wxDay(d);
+  if (!f) return '';
+  return '<span class="fc">' + wxIcon(f.code, true, size) + f.hi + '°<span class="lo">' + f.lo + '°</span>' +
+    (f.rain != null && f.rain >= 30 ? '<span class="rn">' + f.rain + '%</span>' : '') + '</span>';
+}
+function renderWeather() {
+  const el = $('wx'), w = DATA && DATA.weather;
+  if (!w || !w.now) { el.style.display = 'none'; return; }
+  const today = wxDay(new Date());
+  el.style.display = '';
+  el.innerHTML = wxIcon(w.now.code, w.now.day, 56) + '<div class="wxt">' + w.now.temp + '°</div>' +
+    '<div class="wxd">' + esc(wxText(w.now.code)) +
+    '<span>' + (today ? 'H ' + today.hi + '° · L ' + today.lo + '°' : 'Feels like ' + w.now.feels + '°') + (w.place ? ' · ' + esc(w.place) : '') + '</span></div>';
+}
+
 function renderCalendar() {
   const now = new Date(), t0 = dayStart(now), t1 = dayStart(now, 1);
   // The calendar redraws every 30 seconds; keep each list where it was scrolled to
   const keepDay = [$('todayList').scrollTop, $('tomList').scrollTop];
   const keepWeek = Array.from(document.querySelectorAll('#weekGrid .wlist')).map(e => e.scrollTop);
 
-  $('todayLbl').textContent = fmtDay(t0, { weekday: 'short', month: 'short', day: 'numeric' });
-  $('tomLbl').textContent = fmtDay(t1, { weekday: 'short', month: 'short', day: 'numeric' });
+  const lbl = d => { const f = fcHtml(d, 30); return (f ? f + '<span style="margin:0 10px">·</span>' : '') + esc(fmtDay(d, { weekday: 'short', month: 'short', day: 'numeric' })); };
+  $('todayLbl').innerHTML = lbl(t0);
+  $('tomLbl').innerHTML = lbl(t1);
+  renderWeather();
   renderDayCard($('todayList'), t0, true);
   renderDayCard($('tomList'), t1, false);
   let html = '';
   for (let i = 2; i <= 6; i++) {
     const d = dayStart(now, i), evs = eventsOn(d);
     html += '<div class="wday"><div class="dh"><b>' + fmtDay(d, { weekday: 'short' }) + '</b><span>' + fmtDay(d, { month: 'short', day: 'numeric' }) + '</span></div>' +
+      (wxDay(d) ? '<div class="wfc">' + fcHtml(d, 24) + '</div>' : '') +
       '<div class="wlist">' +
       (evs.length ? evs.map(ev => '<div class="wev"><div class="wt"><i class="dot d-' + cls(ev.who) + '"></i>' + esc(evTime(ev, d)) + '</div><div class="wn">' + esc(ev.title) + '</div></div>').join('')
                   : '<div class="more" style="font-weight:600">Free</div>') +

@@ -84,6 +84,33 @@ To open it automatically when a Windows PC starts:
 
 Press **Alt+F4** to close kiosk mode.
 
+### 7. Samsung TV app (optional)
+
+`tv-app/` is a small app for Samsung smart TVs (Tizen, 2017 and newer; made for The Frame QN32LS03CB). It opens your hub full screen, keeps the TV's screen saver off, and waits for Wi-Fi to come back if it drops. The **Back** button on the remote closes it.
+
+One-time setup on the computer:
+1. Install **Tizen Studio** (CLI version) from [developer.samsung.com](https://developer.samsung.com/smarttv/develop/getting-started/setting-up-sdk/installing-tv-sdk.html) to `C:\tizen-studio`. In its Package Manager, under **Extension SDK**, install **TV Extensions** and **Samsung Certificate Extension**.
+2. Put your hub link (from `showLinks`) on one line in `tv-app\hub-url.txt`. This file stays on your computer and is never uploaded to GitHub.
+
+One-time setup on the TV:
+1. Open **Apps**, then type **1 2 3 4 5** on the remote. Turn **Developer mode** on, type this computer's IP address, and restart the TV (hold the power button until it turns off and on).
+2. Find the TV's IP address under **Settings → General → Network → Network Status → IP Settings**.
+
+Make a Samsung certificate (once per TV):
+1. In a terminal run `C:\tizen-studio\tools\sdb.exe connect <TV IP>` so Tizen Studio can see the TV.
+2. Open **Certificate Manager** (`C:\tizen-studio\tools\certificate-manager\certificate-manager.exe`), click **+**, choose **Samsung**, then **TV**, make a new author certificate, sign in with your Samsung account, and let it add the connected TV.
+
+Build and install:
+```
+cd tv-app
+.\Build-TvApp.ps1 -TvIp <TV IP>
+```
+Family Hub then sits in the TV's Apps list. To keep it on the Home row, highlight it and choose **Add to Home**.
+
+## Weather
+
+The hub shows the current weather next to the clock, and the forecast on Today, Tomorrow and each day of the week. It uses the free Open-Meteo forecast for the ZIP code on the setup screen (02176 to start), updated every 15 minutes. If the weather can't be reached, the hub carries on without it. Run `testWeather` in the editor to check it.
+
 ## Using it
 
 **Giving chores to kids.** Start a task with a kid's name:
@@ -137,8 +164,9 @@ Google lists every permission the code could ever use. Here's what each one is f
 | Google Sheets / Drive | The grocery spending sheet (only if the budget is on) |
 | Run when you're not present | The Sunday reset, morning emails and points (scheduled tasks) |
 | Your email address | Pre-filling "email me when a kid reaches the goal" |
+| Connect to an external service | The weather: looks up your ZIP code (zippopotam.us) and the forecast (open-meteo.com). Only the ZIP code's location is sent |
 
-Nothing is sent anywhere outside your Google account. The hub's links contain long random keys, so only people you give a link to can open it. The kids' link can only see and check off the kids' chores; it can't see your calendar, your list, the budget or anyone's email address.
+Nothing about your family is sent anywhere outside your Google account (the weather look-up sends only the ZIP code's location). The hub's links contain long random keys, so only people you give a link to can open it. The kids' link can only see and check off the kids' chores; it can't see your calendar, your list, the budget or anyone's email address.
 
 ## Troubleshooting
 
